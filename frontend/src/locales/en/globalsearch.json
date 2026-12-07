@@ -22,7 +22,10 @@
         "contact": "Contacts",
         "role": "Roles",
         "user": "Users",
-        "supplier": "Suppliers"
+        "supplier": "Suppliers",
+        "area": "Areas",
+        "zone": "Security zones",
+        "cve": "Vulnerabilities"
     }
 }
 

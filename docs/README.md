@@ -46,7 +46,8 @@ flowchart TD
 | [ADMINISTRATION.md](ADMINISTRATION.md) | RBAC, SSO (Azure AD), password policy |
 | [MIGRATION.md](MIGRATION.md) | v1 frozen / v2 fresh install, upgrade 2.x, backup |
 | [troubleshooting.md](troubleshooting.md) | Common issues |
-| [API.md](API.md) | REST API and external integrations |
+| [API](API.md) | REST API and external integrations |
+| [MCP](MCP.md) | Optional read-only MCP for AI clients (Cursor, Claude) |
 | [IEC62443.md](IEC62443.md) | ISA/IEC 62443 scope and limits (when enabled) |
 | [risk-scoring.md](risk-scoring.md) | Asset risk score formula, thresholds, API and UI |
 | [PRINT.md](PRINT.md) | Asset PDF and Printed Kit (ReportLab, server-side) |

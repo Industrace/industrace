@@ -17,20 +17,86 @@ from app.schemas.vulnerability import (
 )
 
 
+def catalog_visibility_clause(db: Session, tenant_id: uuid.UUID):
+    """
+    Global rows plus this tenant's overlays.
+    A global CVE or advisory is hidden when the tenant has its own overlay.
+    """
+    overlay_cves = db.query(Vulnerability.cve_id).filter(
+        Vulnerability.contributed_by_tenant_id == tenant_id,
+        Vulnerability.cve_id.isnot(None),
+    )
+    overlay_advisories = db.query(Vulnerability.advisory_id).filter(
+        Vulnerability.contributed_by_tenant_id == tenant_id,
+        Vulnerability.cve_id.is_(None),
+        Vulnerability.advisory_id.isnot(None),
+    )
+    return or_(
+        Vulnerability.contributed_by_tenant_id == tenant_id,
+        and_(
+            Vulnerability.contributed_by_tenant_id.is_(None),
+            or_(
+                Vulnerability.cve_id.is_(None),
+                ~Vulnerability.cve_id.in_(overlay_cves),
+            ),
+            or_(
+                Vulnerability.advisory_id.is_(None),
+                Vulnerability.cve_id.isnot(None),
+                ~Vulnerability.advisory_id.in_(overlay_advisories),
+            ),
+        ),
+    )
+
+
 def get_vulnerability(
     db: Session,
-    vulnerability_id: uuid.UUID
+    vulnerability_id: uuid.UUID,
+    tenant_id: Optional[uuid.UUID] = None,
 ) -> Optional[Vulnerability]:
-    """Get a single vulnerability by ID"""
-    return db.query(Vulnerability).filter(Vulnerability.id == vulnerability_id).first()
+    """Get a single vulnerability by ID. Hidden when it belongs to another tenant."""
+    row = db.query(Vulnerability).filter(Vulnerability.id == vulnerability_id).first()
+    if row is None or tenant_id is None:
+        return row
+    owner = row.contributed_by_tenant_id
+    if owner is not None and owner != tenant_id:
+        return None
+    return row
+
+
+def prefer_tenant_overlay(
+    db: Session, vulnerability: Vulnerability, tenant_id: uuid.UUID
+) -> Vulnerability:
+    """Use the tenant overlay instead of the shared row when both exist."""
+    if vulnerability.contributed_by_tenant_id is not None:
+        return vulnerability
+    query = db.query(Vulnerability).filter(
+        Vulnerability.contributed_by_tenant_id == tenant_id
+    )
+    if vulnerability.cve_id:
+        overlay = query.filter(Vulnerability.cve_id == vulnerability.cve_id).first()
+    elif vulnerability.advisory_id:
+        overlay = query.filter(
+            Vulnerability.cve_id.is_(None),
+            Vulnerability.advisory_id == vulnerability.advisory_id,
+        ).first()
+    else:
+        overlay = None
+    return overlay or vulnerability
 
 
 def get_vulnerability_by_cve(
     db: Session,
     cve_id: str
 ) -> Optional[Vulnerability]:
-    """Get a vulnerability by CVE ID"""
-    return db.query(Vulnerability).filter(Vulnerability.cve_id == cve_id).first()
+    """Get the shared (not tenant-uploaded) vulnerability by CVE ID."""
+    return (
+        db.query(Vulnerability)
+        .filter(
+            Vulnerability.cve_id == cve_id,
+            Vulnerability.contributed_by_tenant_id.is_(None),
+        )
+        .first()
+    )
 
 
 def get_vulnerabilities(
@@ -47,7 +113,8 @@ def get_vulnerabilities(
     cvss_min: Optional[float] = None,
     cvss_max: Optional[float] = None,
     sort_field: Optional[str] = None,
-    sort_order: Optional[str] = "desc"
+    sort_order: Optional[str] = "desc",
+    tenant_id: Optional[uuid.UUID] = None,
 ) -> Dict[str, Any]:
     """Get list of vulnerabilities with optional filters and affected assets count
     
@@ -55,6 +122,8 @@ def get_vulnerabilities(
     """
     # Base query for filtering and counting
     base_query = db.query(Vulnerability)
+    if tenant_id is not None:
+        base_query = base_query.filter(catalog_visibility_clause(db, tenant_id))
     
     if cve_id:
         base_query = base_query.filter(Vulnerability.cve_id.ilike(f"%{cve_id}%"))
@@ -157,6 +226,8 @@ def get_vulnerabilities(
     ).outerjoin(
         AssetVulnerability, Vulnerability.id == AssetVulnerability.vulnerability_id
     )
+    if tenant_id is not None:
+        query = query.filter(catalog_visibility_clause(db, tenant_id))
     
     # Apply same filters
     if cve_id:

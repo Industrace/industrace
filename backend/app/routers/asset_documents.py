@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from pathlib import Path
-import os
 
 from app.database import get_db
 from app.models import User, AssetDocument, Asset
@@ -12,7 +11,11 @@ from app.schemas import AssetDocumentCreate, AssetDocument as AssetDocumentSchem
 from app.services.auth import get_current_user
 from app.services.rbac import require_section_access
 from app.services.file_validation import validate_document_file, validate_file_size
-from app.config import settings
+from app.services.upload_paths import (
+    build_safe_filename,
+    resolve_stored_upload_path,
+    tenant_scoped_upload_path,
+)
 from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
 from app.services.audit_decorator import audit_log_action
@@ -22,6 +25,7 @@ router = APIRouter(
     tags=["assets"],
     dependencies=[Depends(require_section_access("asset_documents"))],
 )
+UPLOAD_DIR = Path("uploads")
 
 
 @router.post("", response_model=AssetDocumentSchema)
@@ -74,11 +78,18 @@ def upload_document(
             error_code=ErrorCode.INVALID_ASSET_DOCUMENT_FORMAT
         )
 
-    unique_filename = f"{uuid.uuid4()}{Path(file.filename).suffix}"
-    relative_path = (
-        Path("tenants") / str(current_user.tenant_id) / "documents" / unique_filename
-    )
-    file_location = Path("uploads") / relative_path
+    try:
+        unique_filename = build_safe_filename(
+            file.filename, {".pdf", ".doc", ".docx", ".txt", ".csv", ".xls", ".xlsx"}
+        )
+        relative_path, file_location = tenant_scoped_upload_path(
+            UPLOAD_DIR, current_user.tenant_id, "documents", unique_filename
+        )
+    except ValueError:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_ASSET_DOCUMENT_FORMAT,
+        )
 
     file_location.parent.mkdir(parents=True, exist_ok=True)
 
@@ -118,7 +129,12 @@ def delete_document(
             status_code=404, error_code=ErrorCode.ASSET_DOCUMENT_NOT_FOUND
         )
 
-    file_path = Path("uploads") / document.file_path
+    try:
+        file_path = resolve_stored_upload_path(UPLOAD_DIR, document.file_path)
+    except ValueError:
+        raise ErrorCodeException(
+            status_code=404, error_code=ErrorCode.ASSET_DOCUMENT_NOT_FOUND
+        )
     if file_path.exists():
         file_path.unlink()
 
@@ -146,7 +162,12 @@ def get_document(
             status_code=403, error_code=ErrorCode.UNAUTHORIZED_ASSET_ACCESS
         )
 
-    full_path = Path("uploads") / document.file_path
+    try:
+        full_path = resolve_stored_upload_path(UPLOAD_DIR, document.file_path)
+    except ValueError:
+        raise ErrorCodeException(
+            status_code=404, error_code=ErrorCode.ASSET_DOCUMENT_NOT_FOUND
+        )
     if not full_path.exists():
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_DOCUMENT_NOT_FOUND

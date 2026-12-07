@@ -32,6 +32,10 @@
             "title": "Gestione Ruoli",
             "description": "Configura i ruoli e i permessi degli utenti"
         },
+        "apiKeys": {
+            "title": "Chiavi API",
+            "description": "Crea chiavi del tenant per External API e MCP"
+        },
         "notifications": {
             "title": "Gestione Notifiche",
             "description": "Configura le notifiche di sistema e la coda di invio"

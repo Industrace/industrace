@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.4] - 2026-12-07
+
+### Added
+- **MCP (read-only)**: JSON-RPC endpoint `POST /mcp` (API key) plus stdio proxy in `mcp/`, for AI clients — [MCP.md](docs/MCP.md)
+- **External API**: composite read routes for inventory search, asset context, vulnerabilities, impact, zone compliance, discovered devices, and tenant overview
+- **UI**: Setup tile **API Keys** to create, activate, deactivate, and delete tenant keys (secret shown once; includes MCP client snippet)
+- **ICS Advisory Project feed**: new vulnerability feed type `ics-advisory` (CSV) with sync/import and UI support
+- **Vulnerability catalog scoping**: local ICS Advisory contributions are tagged with `contributed_by_tenant_id` and filtered by tenant visibility
+
+### Changed
+- **Global search**: backend search path refactored onto shared inventory search helpers used by the External API
+- **Vulnerability feeds**: feed `api_key` is write-only; read responses expose `has_api_key` instead of the secret
+
+### Fixed
+- **MCP stdio proxy**: newline-delimited JSON (not LSP `Content-Length`); stdlib HTTP so Cursor can run it without `httpx`
+- **MCP Cursor HTTP**: local self-signed `https://localhost` is rejected by Node `fetch` (`fetch failed`); UI snippet and docs now point at stdio + `INDUSTRACE_TLS_VERIFY=false`
+
+### Security
+- **Upload hardening** ([GHSA-qqgh-jc6v-f9mp](https://github.com/Industrace/industrace/security/advisories/GHSA-qqgh-jc6v-f9mp)): fixed path traversal in asset photo upload by removing client-controlled filename usage from filesystem paths and enforcing tenant-scoped resolved-path containment
+- **File path safety**: applied the same safe-path strategy to asset documents and location floorplans, including defensive checks on read/delete for persisted file paths
+- **Feed URL safety**: outbound vulnerability/ICS Advisory feed fetches validate URLs before download
+- **Regression tests**: added traversal-focused tests for shared upload path utilities (`backend/tests/test_upload_paths.py`)
+- **Credit**: vulnerability responsibly disclosed by Sean Hung ([`@seanhung07`](https://github.com/seanhung07))
+
 ## [2.3.3] - 2026-09-04
 
 ### Changed

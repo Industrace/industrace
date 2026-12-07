@@ -107,8 +107,9 @@ ALLOWED_FILE_TYPES=image/*,application/pdf,text/plain
 #### API Settings
 ```bash
 # External API
+# External API and MCP
 EXTERNAL_API_ENABLED=true
-# Disabled by default in production; enabled in development
+# OpenAPI for /external/v1: off by default in production
 EXTERNAL_API_DOCS_ENABLED=true
 API_KEY_HEADER=X-API-Key
 API_KEY_LENGTH=32

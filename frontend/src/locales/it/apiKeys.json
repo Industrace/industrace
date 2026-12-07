@@ -1,0 +1,44 @@
+{
+  "title": "Chiavi API",
+  "subtitle": "Crea chiavi del tenant per External API e MCP. Il segreto è visibile solo alla creazione.",
+  "fields": {
+    "scopes": "Scope",
+    "rateLimit": "Rate limit",
+    "lastUsed": "Ultimo uso",
+    "expires": "Scadenza",
+    "active": "Attiva"
+  },
+  "actions": {
+    "create": "Crea chiave",
+    "activate": "Attiva",
+    "deactivate": "Disattiva"
+  },
+  "dialogs": {
+    "createTitle": "Nuova chiave API",
+    "secretTitle": "Copia ora questa chiave"
+  },
+  "hints": {
+    "scopes": "L'MCP è in sola lettura. Lo scope write è per future scritture External API, non per i tool MCP attuali.",
+    "expires": "Opzionale. Lascia vuoto per una chiave senza scadenza."
+  },
+  "secret": {
+    "warning": "Questo valore non verrà più mostrato. Conservalo nel client MCP, non nel CMDB.",
+    "copy": "Copia chiave",
+    "copied": "Chiave copiata",
+    "copyError": "Impossibile copiare la chiave",
+    "mcpHintHttp": "Esempio di configurazione HTTP per Cursor / Claude Desktop (certificato TLS attendibile):",
+    "mcpHintStdio": "Esempio di configurazione stdio per Cursor / Claude Desktop (necessaria con HTTPS locale self-signed):",
+    "mcpTlsWarning": "L'MCP HTTP di Cursor usa fetch di Node, che rifiuta il certificato self-signed di localhost (`fetch failed`). Usa il proxy stdio qui sotto con INDUSTRACE_TLS_VERIFY=false."
+  },
+  "messages": {
+    "fetchError": "Impossibile caricare le chiavi API",
+    "created": "Chiave API creata",
+    "createError": "Impossibile creare la chiave API",
+    "activated": "Chiave API attivata",
+    "deactivated": "Chiave API disattivata",
+    "updateError": "Impossibile aggiornare la chiave API",
+    "deleteConfirm": "Eliminare la chiave API \"{name}\"? I client che la usano smetteranno di funzionare.",
+    "deleted": "Chiave API eliminata",
+    "deleteError": "Impossibile eliminare la chiave API"
+  }
+}

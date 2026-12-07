@@ -50,6 +50,20 @@
         </div>
       </div>
 
+      <!-- API keys (External API + MCP) -->
+      <div v-if="canRead('api_keys')" class="setup-tile" @click="goToApiKeys">
+        <div class="tile-icon">
+          <i class="pi pi-id-card"></i>
+        </div>
+        <div class="tile-content">
+          <h3>{{ $t('setup.strings.apiKeys.title') }}</h3>
+          <p>{{ $t('setup.strings.apiKeys.description') }}</p>
+        </div>
+        <div class="tile-status">
+          <i class="pi pi-arrow-right"></i>
+        </div>
+      </div>
+
       <!-- Notifications Management Tile -->
       <div v-if="canRead('notifications')" class="setup-tile" @click="goToNotifications">
         <div class="tile-icon">
@@ -650,6 +664,10 @@ const goToUsers = () => {
 
 const goToRoles = () => {
   router.push('/roles')
+}
+
+const goToApiKeys = () => {
+  router.push('/api-keys')
 }
 
 const goToNotifications = () => {

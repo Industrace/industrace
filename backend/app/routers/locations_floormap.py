@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, UploadFile, File, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from pathlib import Path
-import os
 from PIL import Image
 import io
 
@@ -16,6 +15,11 @@ from app.services.rbac import require_section_access
 from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
 from app.services.audit_decorator import audit_log_action
+from app.services.upload_paths import (
+    build_safe_filename,
+    resolve_stored_upload_path,
+    tenant_scoped_upload_path,
+)
 
 router = APIRouter(
     prefix="/locations/{location_id}/floorplan",
@@ -100,18 +104,27 @@ def upload_floorplan(
     )
     if existing:
         # Delete old file
-        old_path = UPLOAD_DIR / existing.file_path
-        if old_path.exists():
+        try:
+            old_path = resolve_stored_upload_path(UPLOAD_DIR, existing.file_path)
+        except ValueError:
+            old_path = None
+        if old_path and old_path.exists():
             old_path.unlink()
         db.delete(existing)
         db.commit()
 
     # Generate unique filename and path
-    unique_filename = f"{uuid.uuid4()}{Path(file.filename).suffix}"
-    relative_path = (
-        Path("tenants") / str(current_user.tenant_id) / "floorplans" / unique_filename
-    )
-    file_location = UPLOAD_DIR / relative_path
+    try:
+        unique_filename = build_safe_filename(
+            file.filename, {".jpg", ".jpeg", ".png", ".pdf"}
+        )
+        relative_path, file_location = tenant_scoped_upload_path(
+            UPLOAD_DIR, current_user.tenant_id, "floorplans", unique_filename
+        )
+    except ValueError:
+        raise ErrorCodeException(
+            status_code=400, error_code=ErrorCode.INVALID_FILE_FORMAT
+        )
 
     # Read file content
     file_content = file.file.read()
@@ -162,7 +175,12 @@ def delete_floorplan(
         )
 
     # Remove physical file
-    file_path = UPLOAD_DIR / floorplan.file_path
+    try:
+        file_path = resolve_stored_upload_path(UPLOAD_DIR, floorplan.file_path)
+    except ValueError:
+        raise ErrorCodeException(
+            status_code=404, error_code=ErrorCode.LOCATION_FLOORPLAN_NOT_FOUND
+        )
     if file_path.exists():
         file_path.unlink()
 
@@ -191,7 +209,12 @@ def get_floorplan_file(
             status_code=404, error_code=ErrorCode.LOCATION_FLOORPLAN_NOT_FOUND
         )
 
-    full_path = UPLOAD_DIR / floorplan.file_path
+    try:
+        full_path = resolve_stored_upload_path(UPLOAD_DIR, floorplan.file_path)
+    except ValueError:
+        raise ErrorCodeException(
+            status_code=404, error_code=ErrorCode.LOCATION_FLOORPLAN_NOT_FOUND
+        )
     if not full_path.exists():
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.LOCATION_FLOORPLAN_NOT_FOUND

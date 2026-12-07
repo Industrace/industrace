@@ -154,6 +154,9 @@ function iconForType(type) {
     case 'manufacturer': return 'pi pi-cog text-purple-600'
     case 'site': return 'pi pi-building text-cyan-600'
     case 'location': return 'pi pi-map-marker text-pink-600'
+    case 'area': return 'pi pi-th-large text-teal-600'
+    case 'zone': return 'pi pi-shield text-red-600'
+    case 'cve': return 'pi pi-exclamation-triangle text-amber-600'
     default: return 'pi pi-question-circle'
   }
 }

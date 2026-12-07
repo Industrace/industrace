@@ -13,6 +13,9 @@ from app.crud import api_keys as crud_api_keys
 from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api-keys",
@@ -48,10 +51,13 @@ def create_api_key(
 
         return ApiKeyResponse(**response_data)
 
-    except Exception as e:
+    except ErrorCodeException:
+        raise
+    except Exception:
+        logger.exception("API key creation failed")
         raise ErrorCodeException(
             status_code=500,
-            error_code=ErrorCode.INVALID_USER_CREATION,  # Reuse for now
+            error_code=ErrorCode.INTERNAL_ERROR,
         )
 
 
@@ -149,6 +155,6 @@ def activate_api_key(
 def cleanup_expired_api_keys(
     current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
-    """Clean up all expired API Keys"""
-    count = crud_api_keys.cleanup_expired_api_keys(db)
+    """Clean up expired API Keys for the current tenant"""
+    count = crud_api_keys.cleanup_expired_api_keys(db, current_user.tenant_id)
     return {"message": f"Cleanup completed", "deactivated_count": count}

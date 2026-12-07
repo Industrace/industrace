@@ -23,7 +23,7 @@ Industrace provides a REST API built with FastAPI and OpenAPI. **OpenAPI at `/do
 - **ReDoc Documentation**: `https://yourdomain.com/api/redoc`
 - **OpenAPI JSON**: `https://yourdomain.com/api/openapi.json`
 
-**Version**: 2.3.3 (see [Release Notes](release-notes.md)). Interactive schema: `/docs`.
+**Version**: 2.3.4 (see [Release Notes](release-notes.md)). Interactive schema: `/docs`.
 
 Module-specific APIs:
 
@@ -33,6 +33,7 @@ Module-specific APIs:
 | Network Probes | [probe/NETWORK_PROBE.md](../probe/NETWORK_PROBE.md) |
 | MFA / TOTP | [ADMINISTRATION.md](ADMINISTRATION.md#multi-factor-authentication-mfa--totp) |
 | IEC 62443 | [IEC62443.md](IEC62443.md) |
+| MCP (AI clients) | [MCP.md](MCP.md) |
 
 ## Authentication
 
@@ -414,7 +415,9 @@ Industrace provides a tenant-scoped HTTP API for third-party integrations, authe
 
 ### Creating API Keys
 
-To create a new API Key, use the **session cookie** (same as the rest of the app), not a Bearer token:
+In the web UI: **Setup → API Keys** (permission `api_keys`). The plaintext `ind_…` secret is shown only once.
+
+To create a key via API, use the **session cookie** (same as the rest of the app), not a Bearer token:
 
 ```bash
 POST /api-keys
@@ -485,10 +488,51 @@ GET /external/v1/assets/stats/overview
 GET /external/v1/assets/risk/high
 ```
 
+#### Inventory search
+```http
+GET /external/v1/search?q=plc&limit=8
+```
+
+#### Tenant overview
+```http
+GET /external/v1/overview
+```
+
+#### Asset context (dossier)
+```http
+GET /external/v1/assets/{asset_id}/context
+```
+
+#### Asset vulnerabilities
+```http
+GET /external/v1/assets/{asset_id}/vulnerabilities?status=unreviewed
+```
+
+#### Asset impact
+```http
+GET /external/v1/assets/{asset_id}/impact?max_depth=4
+```
+
+#### Zone compliance (IEC 62443)
+```http
+GET /external/v1/security-zones/{zone_id}/compliance
+```
+
+#### Discovered devices
+```http
+GET /external/v1/discovered-devices
+```
+
 #### Health Check
 ```http
 GET /external/v1/health
 ```
+
+## MCP (AI clients)
+
+Optional **read-only** JSON-RPC endpoint at `POST /mcp`, mounted only when `EXTERNAL_API_ENABLED=true`. Same `X-API-Key` (or `Authorization: Bearer`) as the External API. It is not a UI module and does not start at login.
+
+See **[MCP.md](MCP.md)** for Cursor / Claude Desktop configuration, tool list, and OT notes.
 
 ## API Key Management
 

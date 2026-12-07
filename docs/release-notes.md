@@ -9,6 +9,42 @@
 
 ---
 
+## Version 2.3.4
+
+**Release Date**: December 7, 2026
+
+### Overview
+
+Industrace v2.3.4 expands integrations for AI/clients (read-only MCP + External API composite routes), adds Setup **API Keys** UI, introduces ICS Advisory Project vulnerability feeds with tenant-scoped contributions, and hardens file uploads against path traversal ([GHSA-qqgh-jc6v-f9mp](https://github.com/Industrace/industrace/security/advisories/GHSA-qqgh-jc6v-f9mp)).
+
+### Key Features
+
+#### MCP and External API
+- Read-only JSON-RPC endpoint `POST /mcp` (API key), plus stdio proxy in `mcp/` — see [MCP.md](MCP.md)
+- External API composite routes: inventory search, tenant overview, asset context/vulnerabilities/impact, zone compliance, discovered devices
+- Setup → **API Keys** UI to create/activate/deactivate/delete tenant keys (plaintext secret shown once)
+
+#### Vulnerability intelligence
+- New feed type `ics-advisory` (ICS Advisory Project CSV) with sync/import and UI support
+- Local contributions tagged with `contributed_by_tenant_id` and filtered by tenant catalog visibility
+- Feed `api_key` is write-only; read responses expose `has_api_key`
+
+#### Security
+- Path-traversal fix on asset photo upload; same safe-path strategy for documents and floorplans
+- Outbound vulnerability/ICS Advisory feed fetches validate URLs before download
+- Credit: Sean Hung ([`@seanhung07`](https://github.com/seanhung07))
+
+### Upgrade notes (2.3.3 → 2.3.4)
+
+1. Pull latest `main` and rebuild containers: `docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d`
+2. Run migrations: `docker compose -f docker-compose.prod.yml exec backend alembic upgrade heads` — adds `vulnerabilities.contributed_by_tenant_id`
+3. If you use AI clients, create a tenant API key from Setup → API Keys and configure MCP per [MCP.md](MCP.md)
+4. No probe image changes required for this release
+
+See [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+---
+
 ## Version 2.3.3
 
 **Release Date**: September 4, 2026

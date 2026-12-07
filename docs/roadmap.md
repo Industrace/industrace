@@ -4,7 +4,7 @@
 
 This roadmap outlines the development path for Industrace, the Configuration Management Database for Industrial Control Systems. The focus is on stability, documentation, and community growth.
 
-**Current version:** v2.3.3 (September 2026) — **pilot recommended**; MFA/TOTP available for local users; Print System is ReportLab-only (v2.3.2); not validated for production OT environments without lab testing.
+**Current version:** v2.3.4 (December 2026) — **pilot recommended**; MCP read-only for AI clients, External API composite routes, ICS Advisory feeds, upload path hardening; MFA/TOTP available for local users; not validated for production OT environments without lab testing.
 
 ## Delivered in v2.0 (June 2026)
 
@@ -63,6 +63,13 @@ See [Release Notes](release-notes.md) and [CHANGELOG](../CHANGELOG.md) for full 
 - Asset type/status create bound to the authenticated tenant
 - UI default locale English (`setLanguage()` keeps `document.documentElement.lang` in sync)
 - Probe image installs `libpcap-dev` — see [probe/README.md](../probe/README.md)
+
+### v2.3.4 — MCP, External API composites, ICS Advisory, upload hardening
+
+- Read-only MCP (`POST /mcp`) and Setup **API Keys** UI — see [MCP.md](MCP.md)
+- External API composite routes (search, overview, asset context/impact, zone compliance)
+- ICS Advisory Project vulnerability feed with tenant-scoped contributions
+- Path-traversal fix on asset photo/document/floorplan uploads ([GHSA-qqgh-jc6v-f9mp](https://github.com/Industrace/industrace/security/advisories/GHSA-qqgh-jc6v-f9mp))
 
 ## Current Priorities
 
@@ -128,6 +135,13 @@ See [Release Notes](release-notes.md) and [CHANGELOG](../CHANGELOG.md) for full 
 - Asset type/status create ignores client-supplied `tenant_id`
 - Probe Docker image includes `libpcap-dev` for Scapy capture
 
+**Done in v2.3.4:**
+
+- MCP read-only endpoint and API Keys UI
+- External API inventory search / overview / context routes
+- ICS Advisory feed + tenant contribution scoping
+- Upload path-traversal hardening (photos, documents, floorplans)
+
 **Open:**
 
 - Probe residual backlog (bulk ingest, frontend smoke tests) — see [NETWORK_PROBE.md](../probe/NETWORK_PROBE.md) §8
@@ -170,7 +184,7 @@ See [Release Notes](release-notes.md) and [CHANGELOG](../CHANGELOG.md) for full 
 
 ## Conclusion
 
-Industrace has delivered the core v2 feature set (CMDB ICS, IEC 62443, CVE intelligence, Network Probes, MFA/TOTP) and remains in a **pilot stability** phase through v2.3.3. The next wave targets **PWA**, complete user documentation, and incremental hardening — driven by pilot feedback rather than large new feature blocks.
+Industrace has delivered the core v2 feature set (CMDB ICS, IEC 62443, CVE intelligence, Network Probes, MFA/TOTP, MCP/External API) and remains in a **pilot stability** phase through v2.3.4. The next wave targets **PWA**, complete user documentation, and incremental hardening — driven by pilot feedback rather than large new feature blocks.
 
 ---
 

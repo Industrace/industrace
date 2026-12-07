@@ -1102,6 +1102,25 @@ export default {
   onboardDiscoveredDevice(deviceId, payload = {}) {
     return api.post(`/discovered-devices/${deviceId}/onboard`, payload)
   },
+
+  listApiKeys() {
+    return api.get('/api-keys')
+  },
+  createApiKey(data) {
+    return api.post('/api-keys', data)
+  },
+  updateApiKey(id, data) {
+    return api.put(`/api-keys/${id}`, data)
+  },
+  deleteApiKey(id) {
+    return api.delete(`/api-keys/${id}`)
+  },
+  activateApiKey(id) {
+    return api.patch(`/api-keys/${id}/activate`)
+  },
+  deactivateApiKey(id) {
+    return api.patch(`/api-keys/${id}/deactivate`)
+  },
   
   // Generic HTTP methods for direct API calls
   get(url, config = {}) {

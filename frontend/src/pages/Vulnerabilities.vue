@@ -215,7 +215,7 @@
 
           <Column field="source" :header="t('vulnerabilities.source')" sortable>
             <template #body="{ data }">
-              <Tag :value="data.source.toUpperCase()" severity="secondary" />
+              <Tag :value="formatSource(data.source)" severity="secondary" />
             </template>
           </Column>
 
@@ -304,10 +304,16 @@ const severityOptions = [
 const sourceOptions = [
   { label: 'NVD', value: 'nvd' },
   { label: 'ICS-CERT', value: 'ics-cert' },
+  { label: 'ICS Advisory Project', value: 'ics-advisory' },
   { label: 'CISA', value: 'cisa' },
   { label: t('vulnerabilities.vendor'), value: 'vendor' },
   { label: t('vulnerabilities.custom'), value: 'custom' }
 ]
+
+function formatSource(source) {
+  if (source === 'ics-advisory') return 'ICS Advisory Project'
+  return source ? source.toUpperCase() : '-'
+}
 
 
 async function fetchVulnerabilities() {
