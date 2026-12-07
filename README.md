@@ -1,7 +1,7 @@
 # Industrace - Industrial Asset Management System
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](https://opensource.org/licenses/AGPL-3.0)
-[![Release](https://img.shields.io/badge/Release-v2.3.3-blue.svg)](https://github.com/industrace/industrace/releases/tag/v2.3.3)
+[![Release](https://img.shields.io/badge/Release-v2.3.4-blue.svg)](https://github.com/industrace/industrace/releases/tag/v2.3.4)
 [![Status](https://img.shields.io/badge/Status-Pilot%20recommended-orange.svg)](#release-status)
 [![Docker](https://img.shields.io/badge/Docker-Ready-blue.svg)](https://www.docker.com/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.104.1-green.svg)](https://fastapi.tiangolo.com/)
@@ -13,7 +13,7 @@ Most asset management tools are designed for IT. Industrace was born from the ob
 
 ## Release status
 
-Industrace **2.3.3** binds asset type/status create to the authenticated tenant, defaults the UI to English, and adds `libpcap-dev` to the probe image. **2.3.2** hardened the Print System (ReportLab-only PDFs, tenant-scoped kit download). The 2.x line remains **pilot recommended** — CSV import, deep health checks, IEC 62443 compliance, and Network Probes at *pilot-stable*. The codebase grew substantially between v1.x and v2.x; not every path is exercised in automated tests yet (CI runs backend tests with a coverage gate on critical modules).
+Industrace **2.3.4** adds a read-only MCP endpoint for AI clients, External API composite inventory routes, Setup **API Keys** UI, ICS Advisory Project vulnerability feeds, and hardens file uploads against path traversal ([GHSA-qqgh-jc6v-f9mp](https://github.com/Industrace/industrace/security/advisories/GHSA-qqgh-jc6v-f9mp)). **2.3.3** bound asset type/status create to the authenticated tenant and defaulted the UI to English. The 2.x line remains **pilot recommended** — CSV import, deep health checks, IEC 62443 compliance, and Network Probes at *pilot-stable*. The codebase grew substantially between v1.x and v2.x; not every path is exercised in automated tests yet (CI runs backend tests with a coverage gate on critical modules).
 
 We recommend a **controlled pilot** — internal network, limited users, non-critical ICS data — before relying on v2 in production OT environments. See the [Pilot Deployment Checklist](docs/PILOT_DEPLOYMENT_CHECKLIST.md). Your feedback via [GitHub Issues](https://github.com/industrace/industrace/issues) and real-world testing is how the project matures.
 
@@ -217,6 +217,7 @@ Full index: **[docs/README.md](docs/README.md)**.
 | [Migration](docs/MIGRATION.md) | **v1 frozen** — v2 is a new install; upgrade within 2.x |
 | [Administration](docs/ADMINISTRATION.md) | RBAC, SSO, password policy |
 | [API](docs/API.md) | REST and external API |
+| [MCP](docs/MCP.md) | Optional read-only MCP for AI clients |
 | [IEC 62443](docs/IEC62443.md) | Scope when module is enabled |
 | [Troubleshooting](docs/troubleshooting.md) | Common issues |
 | [Release notes](docs/release-notes.md) | Version history |
@@ -291,6 +292,12 @@ See the [LICENSE](LICENSE) file for details.
 ## 📋 Changelog
 
 See **[CHANGELOG.md](CHANGELOG.md)** and **[Release Notes](docs/release-notes.md)** for full version history.
+
+### [v2.3.4] - December 7, 2026
+- **MCP / External API**: read-only `POST /mcp` for AI clients; composite inventory routes (search, overview, asset context/impact); Setup **API Keys** UI
+- **Vulnerability feeds**: ICS Advisory Project (`ics-advisory`) CSV feed with tenant-scoped contributions
+- **Security**: path-traversal fix on asset photo/document/floorplan uploads ([GHSA-qqgh-jc6v-f9mp](https://github.com/Industrace/industrace/security/advisories/GHSA-qqgh-jc6v-f9mp)); credit [@seanhung07](https://github.com/seanhung07)
+- See [CHANGELOG.md](CHANGELOG.md) and [MCP.md](docs/MCP.md) for full details
 
 ### [v2.3.3] - September 4, 2026
 - **Asset types / statuses**: create uses the authenticated tenant; OpenAPI create schema no longer has `tenant_id`; type get/update/delete hide other tenants

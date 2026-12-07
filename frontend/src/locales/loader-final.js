@@ -67,6 +67,8 @@ import itNetworkProbes from './it/networkProbes.json'
 import enNetworkProbes from './en/networkProbes.json'
 import itDiscoveredDevices from './it/discoveredDevices.json'
 import enDiscoveredDevices from './en/discoveredDevices.json'
+import itApiKeys from './it/apiKeys.json'
+import enApiKeys from './en/apiKeys.json'
 import itCore from './it/core.json'
 import enCore from './en/core.json'
 
@@ -148,6 +150,7 @@ const messages = {
     mfa: itMfa,
     networkProbes: itNetworkProbes,
     discoveredDevices: itDiscoveredDevices,
+    apiKeys: itApiKeys,
     core: itCore
   }),
   en: flattenObject({
@@ -183,6 +186,7 @@ const messages = {
     mfa: enMfa,
     networkProbes: enNetworkProbes,
     discoveredDevices: enDiscoveredDevices,
+    apiKeys: enApiKeys,
     core: enCore
   })
 }

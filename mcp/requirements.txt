@@ -1,0 +1,2 @@
+# Optional. The stdio proxy uses the Python standard library only.
+# Install httpx only if you prefer to call POST /mcp yourself from another client.

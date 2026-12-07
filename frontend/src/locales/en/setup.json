@@ -32,6 +32,10 @@
       "title": "Role Management",
       "description": "Configure user roles and permissions"
     },
+    "apiKeys": {
+      "title": "API Keys",
+      "description": "Create tenant keys for the External API and MCP"
+    },
     "notifications": {
       "title": "Notification Management",
       "description": "Configure system notifications and sending queue"

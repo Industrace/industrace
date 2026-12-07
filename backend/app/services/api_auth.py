@@ -39,6 +39,10 @@ async def get_api_key_user(
     Restituisce l'API Key se valida, altrimenti None.
     """
     if not x_api_key:
+        authorization = request.headers.get("authorization") if request else None
+        if authorization and authorization.lower().startswith("bearer "):
+            x_api_key = authorization.split(" ", 1)[1].strip()
+    if not x_api_key:
         return None
 
     # Cerca l'API Key nel database
@@ -121,7 +125,7 @@ def get_tenant_from_api_key(
     return api_key.tenant
 
 
-    # Alias for ease of use
+# Alias for ease of use (must stay within ALLOWED_API_KEY_SCOPES)
 require_read_scope = require_api_key_scope(["read"])
 require_write_scope = require_api_key_scope(["read", "write"])
 require_admin_scope = require_api_key_scope(["read", "write", "admin"])

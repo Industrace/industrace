@@ -178,6 +178,7 @@ from app.routers import search
 from app.routers import print as print_router
 from app.routers import api_keys
 from app.routers import external_api
+from app.routers import mcp as mcp_router
 from app.routers import setup
 from app.routers import asset_reviews
 from app.routers import notifications
@@ -270,6 +271,7 @@ app.include_router(print_router.router, tags=["print"])
 app.include_router(api_keys.router, tags=["api-keys"])
 if settings.EXTERNAL_API_ENABLED:
     app.include_router(external_api.router, tags=["external-api"])
+    app.include_router(mcp_router.router, tags=["mcp"])
 app.include_router(setup.router, tags=["setup"])
 
 # Performance testing router (solo in development)

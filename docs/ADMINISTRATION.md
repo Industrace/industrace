@@ -168,6 +168,8 @@ These sections were already present in the original system:
 - **Level 3 (Delete)**: Delete own API keys, manage all API keys
 - **Level 4 (Bulk)**: Full API key administration
 
+Manage keys in the UI from **Setup → API Keys**. The same keys authenticate the optional **MCP** endpoint (`POST /mcp`) used by AI clients. MCP is read-only in this release, tenant-scoped, and unmounted when `EXTERNAL_API_ENABLED=false`. Setup: [MCP.md](MCP.md).
+
 #### `evidence`
 **Description**: Compliance evidence management
 

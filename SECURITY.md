@@ -6,12 +6,13 @@ We release security patches for the following versions:
 
 | Version | Supported          | Notes |
 | ------- | ------------------ | ----- |
-| 2.1.x   | :white_check_mark: | Current stable line |
-| 2.0.x   | :white_check_mark: | Security fixes only |
+| 2.3.x   | :white_check_mark: | Current line — features + security |
+| 2.2.x   | :white_check_mark: | Security fixes as needed |
+| 2.1.x   | :white_check_mark: | Security fixes as needed |
 | 1.x     | :x:                | Frozen — upgrade to 2.x |
 | < 1.0   | :x:                | |
 
-**Current release:** v2.1.0 (June 2026)
+**Current release:** v2.3.4 (December 2026)
 
 For production deployments, see [Pilot Deployment Checklist](docs/PILOT_DEPLOYMENT_CHECKLIST.md) and [Configuration Guide](docs/CONFIGURATION.md).
 
@@ -177,6 +178,6 @@ We thank the security community for their responsible disclosure of vulnerabilit
 
 ---
 
-**Last Updated**: June 2026  
-**Version**: 2.1  
+**Last Updated**: December 2026  
+**Version**: 2.3  
 **License**: AGPL v3

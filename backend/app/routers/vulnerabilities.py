@@ -238,7 +238,8 @@ def list_vulnerabilities(
         manufacturer=manufacturer, source=source, search=search,
         published_from=published_from, published_to=published_to,
         cvss_min=cvss_min, cvss_max=cvss_max,
-        sort_field=sort_field, sort_order=sort_order
+        sort_field=sort_field, sort_order=sort_order,
+        tenant_id=current_user.tenant_id,
     )
     return result
 
@@ -253,13 +254,19 @@ def get_vulnerability_stats(
     from sqlalchemy import func
     from app.models.vulnerability import AssetVulnerability, Vulnerability
     
-    # Total vulnerabilities
-    total_vulns = db.query(Vulnerability).count()
+    from app.crud.vulnerabilities import catalog_visibility_clause
+
+    visible = catalog_visibility_clause(db, current_user.tenant_id)
+    total_vulns = db.query(Vulnerability).filter(visible).count()
     
     # By severity
     by_severity = {}
     for severity in ["critical", "high", "medium", "low"]:
-        count = db.query(Vulnerability).filter(Vulnerability.severity == severity).count()
+        count = (
+            db.query(Vulnerability)
+            .filter(catalog_visibility_clause(db, current_user.tenant_id), Vulnerability.severity == severity)
+            .count()
+        )
         by_severity[severity] = count
     
     # By status (for tenant)
@@ -292,6 +299,7 @@ def get_vulnerability_stats(
     from datetime import datetime, timedelta
     recent_date = datetime.now() - timedelta(days=7)
     recent_vulns = db.query(Vulnerability).filter(
+        catalog_visibility_clause(db, current_user.tenant_id),
         Vulnerability.published_date >= recent_date
     ).count()
     
@@ -344,7 +352,9 @@ def get_vulnerability(
     perm=Depends(require_permission("vulnerabilities", 1)),
 ):
     """Get a single vulnerability by ID"""
-    vulnerability = crud_vulns.get_vulnerability(db, vulnerability_id)
+    vulnerability = crud_vulns.get_vulnerability(
+        db, vulnerability_id, current_user.tenant_id
+    )
     if not vulnerability:
         raise ErrorCodeException(
             status_code=404,

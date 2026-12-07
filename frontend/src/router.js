@@ -74,6 +74,7 @@ const routes = [
   { path: '/roles', name: 'Roles', component: Roles, meta: { requiresAuth: true } },
   { path: '/roles/:id', name: 'RoleDetails', component: RoleDetails, meta: { requiresAuth: true } },
   { path: '/setup', name: 'Setup', component: Setup, meta: { requiresAuth: true } },
+  { path: '/api-keys', name: 'ApiKeys', component: () => import('./pages/ApiKeys.vue'), meta: { requiresAuth: true, requiresPermission: 'api_keys' } },
   { path: '/setup-wizard', name: 'SetupWizard', component: SetupWizard, meta: { requiresAuth: true } },
   { path: '/vulnerability-feeds', name: 'VulnerabilityFeeds', component: () => import('./pages/VulnerabilityFeeds.vue'), meta: { requiresAuth: true, requiresPermission: 'vulnerabilities' } },
   { path: '/vulnerabilities', name: 'Vulnerabilities', component: () => import('./pages/Vulnerabilities.vue'), meta: { requiresAuth: true, requiresPermission: 'vulnerabilities' } },

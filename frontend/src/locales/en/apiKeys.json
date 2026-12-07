@@ -1,0 +1,44 @@
+{
+  "title": "API keys",
+  "subtitle": "Create tenant-scoped keys for the External API and MCP. The secret is shown only once at creation.",
+  "fields": {
+    "scopes": "Scopes",
+    "rateLimit": "Rate limit",
+    "lastUsed": "Last used",
+    "expires": "Expires",
+    "active": "Active"
+  },
+  "actions": {
+    "create": "Create key",
+    "activate": "Activate",
+    "deactivate": "Deactivate"
+  },
+  "dialogs": {
+    "createTitle": "New API key",
+    "secretTitle": "Copy this key now"
+  },
+  "hints": {
+    "scopes": "MCP is read-only. Scope write is for future External API writes, not for the current MCP tools.",
+    "expires": "Optional. Leave empty for a key that does not expire."
+  },
+  "secret": {
+    "warning": "This value will not be shown again. Store it in the MCP client, not in the CMDB.",
+    "copy": "Copy key",
+    "copied": "Key copied",
+    "copyError": "Could not copy the key",
+    "mcpHintHttp": "Example Cursor / Claude Desktop HTTP config (trusted TLS certificate):",
+    "mcpHintStdio": "Example Cursor / Claude Desktop stdio config (required for local self-signed HTTPS):",
+    "mcpTlsWarning": "Cursor HTTP MCP uses Node fetch, which rejects a self-signed localhost certificate (`fetch failed`). Use the stdio proxy below with INDUSTRACE_TLS_VERIFY=false."
+  },
+  "messages": {
+    "fetchError": "Could not load API keys",
+    "created": "API key created",
+    "createError": "Could not create the API key",
+    "activated": "API key activated",
+    "deactivated": "API key deactivated",
+    "updateError": "Could not update the API key",
+    "deleteConfirm": "Delete API key \"{name}\"? Clients using it will stop working.",
+    "deleted": "API key deleted",
+    "deleteError": "Could not delete the API key"
+  }
+}

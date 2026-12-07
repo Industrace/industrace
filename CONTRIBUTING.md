@@ -111,6 +111,7 @@ industrace/
 │   │   └── composables/  # Vue Composables
 │   ├── tests/            # Frontend Tests
 │   └── package.json      # Node.js Dependencies
+├── mcp/                   # Stdio MCP proxy for AI clients
 ├── docs/                 # Documentation
 ├── scripts/              # Utility Scripts
 └── docker-compose*.yml   # Docker Configurations
