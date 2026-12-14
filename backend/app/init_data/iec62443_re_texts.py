@@ -63,10 +63,10 @@ RE_TEXTS: Dict[str, Dict[int, str]] = {
         4: "The control system shall enforce approved algorithms, key lengths, lifecycle requirements, and periodic re-keying for public key authentication.",
     },
     "SR 1.10": {
-        1: "The control system shall provide the capability to support biometric authentication where appropriate.",
-        2: "The control system shall support biometric authentication with defined false accept and false reject rates.",
-        3: "The control system shall support biometric authentication with defined performance thresholds and liveness detection where applicable.",
-        4: "The control system shall support biometric authentication with defined thresholds, liveness detection, and protected storage of biometric templates.",
+        1: "The control system shall obscure feedback of authentication information during entry.",
+        2: "The control system shall obscure authenticator feedback for the entire authentication process.",
+        3: "The control system shall obscure authenticator feedback so the authenticator cannot be observed or reconstructed.",
+        4: "The control system shall obscure authenticator feedback during entry and processing, and prevent the authenticator from being observed or recovered.",
     },
     "SR 1.11": {
         1: "The control system shall provide the capability to limit unsuccessful login attempts.",
@@ -228,16 +228,16 @@ RE_TEXTS: Dict[str, Dict[int, str]] = {
         4: "The control system shall protect the confidentiality of information using encryption, access controls, and defined key management for sensitive data.",
     },
     "SR 4.2": {
+        1: "The control system shall provide the capability to purge information for which explicit read authorization is supported before a component is released from active service.",
+        2: "The control system shall purge such information from components being decommissioned, including non-volatile storage.",
+        3: "The control system shall purge volatile shared memory so that information is not transferred unintentionally when a component leaves service.",
+        4: "The control system shall verify that the purge completed and record the release of the component from active service.",
+    },
+    "SR 4.3": {
         1: "The control system shall provide the capability to use cryptography appropriately.",
         2: "The control system shall use approved cryptographic algorithms and modes.",
         3: "The control system shall use approved cryptographic algorithms, modes, and key management practices.",
         4: "The control system shall use approved cryptographic algorithms, modes, key management, and documented cryptographic profiles.",
-    },
-    "SR 4.3": {
-        1: "The control system shall provide the capability to protect the confidentiality of user sessions.",
-        2: "The control system shall protect user session confidentiality during transmission.",
-        3: "The control system shall encrypt user session data during transmission.",
-        4: "The control system shall encrypt user session data during transmission and protect session keys using approved mechanisms.",
     },
     # FR 5 — Restricted Data Flow (RDF)
     "SR 5.1": {

@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "industrace"
-SERVER_VERSION = "2.3.4"
+SERVER_VERSION = "2.3.5"
 INSTRUCTIONS = (
     "Industrace is an industrial CMDB (assets, risk, CVE associations, "
     "IEC 62443 assessment, network discovery). It is not a process-control "

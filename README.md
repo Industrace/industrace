@@ -1,7 +1,7 @@
 # Industrace - Industrial Asset Management System
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](https://opensource.org/licenses/AGPL-3.0)
-[![Release](https://img.shields.io/badge/Release-v2.3.4-blue.svg)](https://github.com/industrace/industrace/releases/tag/v2.3.4)
+[![Release](https://img.shields.io/badge/Release-v2.3.5-blue.svg)](https://github.com/industrace/industrace/releases/tag/v2.3.5)
 [![Status](https://img.shields.io/badge/Status-Pilot%20recommended-orange.svg)](#release-status)
 [![Docker](https://img.shields.io/badge/Docker-Ready-blue.svg)](https://www.docker.com/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.104.1-green.svg)](https://fastapi.tiangolo.com/)
@@ -13,7 +13,7 @@ Most asset management tools are designed for IT. Industrace was born from the ob
 
 ## Release status
 
-Industrace **2.3.4** adds a read-only MCP endpoint for AI clients, External API composite inventory routes, Setup **API Keys** UI, ICS Advisory Project vulnerability feeds, and hardens file uploads against path traversal ([GHSA-qqgh-jc6v-f9mp](https://github.com/Industrace/industrace/security/advisories/GHSA-qqgh-jc6v-f9mp)). **2.3.3** bound asset type/status create to the authenticated tenant and defaulted the UI to English. The 2.x line remains **pilot recommended** — CSV import, deep health checks, IEC 62443 compliance, and Network Probes at *pilot-stable*. The codebase grew substantially between v1.x and v2.x; not every path is exercised in automated tests yet (CI runs backend tests with a coverage gate on critical modules).
+Industrace **2.3.5** corrects the IEC 62443-3-3 catalog (SR 4.2 Information persistence, SR 4.3 Use of cryptography, SR 1.10 Authenticator feedback) and migrates existing databases without relabeling assessments that are already stored. **2.3.4** adds a read-only MCP endpoint for AI clients, External API composite inventory routes, Setup **API Keys** UI, ICS Advisory Project vulnerability feeds, and hardens file uploads against path traversal (thanks to @seanhung07). **2.3.3** bound asset type/status create to the authenticated tenant and defaulted the UI to English. The 2.x line remains **pilot recommended** — CSV import, deep health checks, IEC 62443 compliance, and Network Probes at *pilot-stable*. The codebase grew substantially between v1.x and v2.x; not every path is exercised in automated tests yet (CI runs backend tests with a coverage gate on critical modules).
 
 We recommend a **controlled pilot** — internal network, limited users, non-critical ICS data — before relying on v2 in production OT environments. See the [Pilot Deployment Checklist](docs/PILOT_DEPLOYMENT_CHECKLIST.md). Your feedback via [GitHub Issues](https://github.com/industrace/industrace/issues) and real-world testing is how the project matures.
 
@@ -292,6 +292,11 @@ See the [LICENSE](LICENSE) file for details.
 ## 📋 Changelog
 
 See **[CHANGELOG.md](CHANGELOG.md)** and **[Release Notes](docs/release-notes.md)** for full version history.
+
+### [v2.3.5] - December 14, 2026
+- **IEC 62443-3-3 catalog**: SR 4.2 Information persistence, SR 4.3 Use of cryptography, SR 1.10 Authenticator feedback
+- Existing assessments stay on the cryptography row, which moves to SR 4.3; assessed copies of the removed session and biometric rows are not relabeled
+- See [CHANGELOG.md](CHANGELOG.md) and [Release Notes](docs/release-notes.md)
 
 ### [v2.3.4] - December 7, 2026
 - **MCP / External API**: read-only `POST /mcp` for AI clients; composite inventory routes (search, overview, asset context/impact); Setup **API Keys** UI

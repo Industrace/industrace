@@ -23,7 +23,7 @@ Industrace provides a REST API built with FastAPI and OpenAPI. **OpenAPI at `/do
 - **ReDoc Documentation**: `https://yourdomain.com/api/redoc`
 - **OpenAPI JSON**: `https://yourdomain.com/api/openapi.json`
 
-**Version**: 2.3.4 (see [Release Notes](release-notes.md)). Interactive schema: `/docs`.
+**Version**: 2.3.5 (see [Release Notes](release-notes.md)). Interactive schema: `/docs`.
 
 Module-specific APIs:
 
