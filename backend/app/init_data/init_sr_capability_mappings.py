@@ -61,31 +61,21 @@ def init_sr_capability_mappings(db: Session):
         ('SR 3.7', [('secure_boot', 'primary')]),
         ('SR 3.8', [('malware_protection', 'primary')]),
         ('SR 3.9', [('patch_management_capability', 'primary')]),
-        ('SR 3.10', [('configuration_integrity_monitoring', 'primary')]),
         
         # FR 4 - Data Confidentiality
+        # SR 4.2 (information persistence) has no matching capability in the catalog.
         ('SR 4.1', [('encrypted_communication_transit', 'primary'), ('encrypted_data_rest', 'supporting')]),
-        ('SR 4.2', [('encrypted_data_rest', 'primary'), ('secure_key_management', 'supporting')]),
-        ('SR 4.3', [('sensitive_data_classification', 'primary')]),
-        ('SR 4.4', [('encrypted_communication_transit', 'primary')]),
+        ('SR 4.3', [('encrypted_data_rest', 'primary'), ('secure_key_management', 'supporting')]),
         
         # FR 5 - Restricted Data Flow
         ('SR 5.1', [('network_segmentation', 'primary')]),
         ('SR 5.2', [('firewalling_traffic_filtering', 'primary'), ('protocol_whitelisting', 'supporting')]),
         ('SR 5.3', [('firewalling_traffic_filtering', 'primary')]),
         ('SR 5.4', [('unidirectional_communication', 'primary')]),
-        ('SR 5.5', [('dmz_enforcement', 'primary')]),
-        ('SR 5.6', [('network_segmentation', 'primary')]),
-        ('SR 5.7', [('firewalling_traffic_filtering', 'primary')]),
         
         # FR 6 - Timely Response to Events
         ('SR 6.1', [('security_event_logging', 'primary')]),
         ('SR 6.2', [('centralized_log_collection', 'primary')]),
-        ('SR 6.3', [('centralized_log_collection', 'primary'), ('security_event_logging', 'supporting')]),
-        ('SR 6.4', [('security_event_logging', 'primary')]),
-        ('SR 6.5', [('intrusion_detection', 'primary'), ('alerting_notification', 'supporting')]),
-        ('SR 6.6', [('alerting_notification', 'primary')]),
-        ('SR 6.7', [('incident_response_procedures', 'primary')]),
         
         # FR 7 - Resource Availability
         ('SR 7.1', [('rate_limiting_dos_protection', 'primary')]),

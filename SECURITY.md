@@ -12,7 +12,7 @@ We release security patches for the following versions:
 | 1.x     | :x:                | Frozen — upgrade to 2.x |
 | < 1.0   | :x:                | |
 
-**Current release:** v2.3.4 (December 2026)
+**Current release:** v2.3.5 (December 2026)
 
 For production deployments, see [Pilot Deployment Checklist](docs/PILOT_DEPLOYMENT_CHECKLIST.md) and [Configuration Guide](docs/CONFIGURATION.md).
 

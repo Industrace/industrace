@@ -9,6 +9,25 @@
 
 ---
 
+## Version 2.3.5
+
+**Release Date**: December 14, 2026
+
+### Overview
+
+Industrace v2.3.5 corrects the IEC 62443-3-3 security-requirement catalog. SR 4.2 is Information persistence, SR 4.3 is Use of cryptography, and SR 1.10 is Authenticator feedback.
+
+### Upgrade notes (2.3.4 → 2.3.5)
+
+1. Pull latest `main` and rebuild containers: `docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d`
+2. The backend runs `alembic upgrade heads` on startup. That migration moves the existing cryptography row to SR 4.3 and inserts SR 4.2. Do not start a 2.3.4 image after this migration has been applied.
+3. If a "User session confidentiality" row already has assessments or compliance records, the migration parks it as `OBSOLETE User session confidentiality` and logs the row id. Those assessments are not relabeled as cryptography or persistence; review them.
+4. If the SR 1.10 row still titled "Authentication using biometrics" has assessments or compliance records, the migration leaves it unchanged and logs the row id. Requirement-enhancement text for that row is not rewritten while the title stays on biometrics.
+
+See [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+---
+
 ## Version 2.3.4
 
 **Release Date**: December 7, 2026

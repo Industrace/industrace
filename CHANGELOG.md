@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.5] - 2026-12-14
+
+### Fixed
+- **IEC 62443-3-3 catalog**: SR 4.2 is Information persistence and SR 4.3 is Use of cryptography. Existing databases keep the cryptography row's identity and move it to SR 4.3; a new SR 4.2 is inserted. A "User session confidentiality" row that already has assessments or compliance records is parked instead of relabeled ([#7](https://github.com/Industrace/industrace/issues/7))
+- **SR 1.10**: the catalog entry is Authenticator feedback. Rows that already have assessments or compliance records stay "Authentication using biometrics" until a follow-up migration
+
 ## [2.3.4] - 2026-12-07
 
 ### Added

@@ -7,6 +7,13 @@ import uuid
 from sqlalchemy.orm import Session
 from app.models import SecurityRequirement, RequirementEnhancement
 from app.init_data.iec62443_re_texts import RE_TEXTS
+from app.init_data.init_security_requirements import SECURITY_REQUIREMENTS_DATA
+
+SEED_TITLES = {
+    row["requirement_id"]: row["title"]
+    for row in SECURITY_REQUIREMENTS_DATA
+    if row.get("requirement_id")
+}
 
 
 def init_requirement_enhancements(db: Session) -> int:
@@ -15,6 +22,11 @@ def init_requirement_enhancements(db: Session) -> int:
     ).all()
     created = 0
     for sr in requirements:
+        if sr.requirement_id not in RE_TEXTS:
+            continue
+        expected_title = SEED_TITLES.get(sr.requirement_id)
+        if expected_title is not None and sr.title != expected_title:
+            continue
         for level in range(1, 5):
             existing = (
                 db.query(RequirementEnhancement)
