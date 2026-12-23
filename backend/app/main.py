@@ -688,15 +688,9 @@ async def login(
             detail=f"Account locked until {user.locked_until.isoformat()}. Please try again later."
         )
     
-    # Check if password change is required
-    if user.password_change_required:
-        log_failed_login(email, request, "PASSWORD_CHANGE_REQUIRED")
-        raise ErrorCodeException(
-            status_code=403,
-            error_code="PASSWORD_CHANGE_REQUIRED"
-        )
-
-    # MFA policy / verification gate (before issuing access token)
+    # MFA policy / verification gate (before issuing access token).
+    # password_change_required is enforced on subsequent API calls so the
+    # user can obtain a token and reach the password-change endpoint.
     tenant = user.tenant
     if tenant is None:
         from app.models.tenant import Tenant

@@ -612,7 +612,9 @@ def retry_notification(
     db.refresh(queue_entry)
     
     # Process immediately
-    EmailQueueProcessor.process_queue(db, batch_size=1)
+    EmailQueueProcessor.process_queue(
+        db, batch_size=1, tenant_id=current_user.tenant_id
+    )
     
     return NotificationQueueResponse.model_validate(queue_entry)
 
@@ -805,7 +807,9 @@ def process_notification_queue(
     perm=Depends(require_permission("notifications", 3)),
 ):
     """Manually trigger notification queue processing (admin)"""
-    stats = EmailQueueProcessor.process_queue(db, batch_size)
+    stats = EmailQueueProcessor.process_queue(
+        db, batch_size, tenant_id=current_user.tenant_id
+    )
     
     return {
         "message": "Queue processed",

@@ -51,6 +51,22 @@ router = APIRouter(
 pdf_generator = PDFGenerator()
 
 
+def _tenant_print_file(history, tenant_id: UUID) -> Optional[Path]:
+    """Resolve a stored print path only if it stays inside the tenant directory."""
+    if not history or not history.file_path:
+        return None
+    tenant_dir = (Path(pdf_generator.upload_dir) / str(tenant_id)).resolve()
+    stored = Path(history.file_path)
+    try:
+        resolved = stored.resolve() if stored.is_absolute() else (Path.cwd() / stored).resolve()
+        resolved.relative_to(tenant_dir)
+    except (OSError, ValueError):
+        return None
+    if not resolved.is_file():
+        return None
+    return resolved
+
+
 def _resolve_template(db: Session, template_id: str, tenant_id: UUID):
     template = None
     raw = (template_id or "").strip()
@@ -298,16 +314,17 @@ def download_print(
         .first()
     )
     if not asset:
-        raise ErrorCodeException(status_code=403, error_code=ErrorCode.ACCESS_DENIED)
+        raise ErrorCodeException(status_code=404, error_code=ErrorCode.PRINT_NOT_FOUND)
 
-    if not history.file_path or not os.path.exists(history.file_path):
+    file_path = _tenant_print_file(history, current_user.tenant_id)
+    if file_path is None:
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.PRINT_FILE_NOT_FOUND
         )
 
     filename = f"asset_{history.asset_id}_{print_id[:8]}.pdf"
     return FileResponse(
-        path=history.file_path, filename=filename, media_type="application/pdf"
+        path=str(file_path), filename=filename, media_type="application/pdf"
     )
 
 
@@ -461,7 +478,7 @@ def download_printed_kit(
         or not filename.startswith("printed-kit-")
         or not filename.lower().endswith(".pdf")
     ):
-        raise ErrorCodeException(status_code=403, error_code=ErrorCode.ACCESS_DENIED)
+        raise ErrorCodeException(status_code=404, error_code=ErrorCode.FILE_NOT_FOUND)
 
     tenant_dir = (
         Path(pdf_generator.upload_dir) / str(current_user.tenant_id)
@@ -470,7 +487,7 @@ def download_printed_kit(
     try:
         file_path.relative_to(tenant_dir)
     except ValueError:
-        raise ErrorCodeException(status_code=403, error_code=ErrorCode.ACCESS_DENIED)
+        raise ErrorCodeException(status_code=404, error_code=ErrorCode.FILE_NOT_FOUND)
 
     if not file_path.is_file():
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.FILE_NOT_FOUND)

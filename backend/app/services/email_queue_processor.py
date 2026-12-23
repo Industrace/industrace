@@ -39,10 +39,15 @@ class EmailQueueProcessor:
         )
     
     @staticmethod
-    def process_queue(db: Session, batch_size: int = 50) -> Dict[str, int]:
+    def process_queue(
+        db: Session, batch_size: int = 50, tenant_id: Optional[uuid.UUID] = None
+    ) -> Dict[str, int]:
         """
         Process notification queue.
         Returns: {'sent': int, 'failed': int, 'skipped': int}
+
+        When tenant_id is set, only that tenant's pending items are processed.
+        Background workers may omit tenant_id to drain the global queue.
         """
         stats = {'sent': 0, 'failed': 0, 'skipped': 0}
         
@@ -51,15 +56,13 @@ class EmailQueueProcessor:
             
             # Get pending notifications scheduled for now or earlier
             try:
-                pending = (
-                    db.query(NotificationQueue)
-                    .filter(
-                        NotificationQueue.status == 'pending',
-                        NotificationQueue.scheduled_for <= now
-                    )
-                    .limit(batch_size)
-                    .all()
+                query = db.query(NotificationQueue).filter(
+                    NotificationQueue.status == 'pending',
+                    NotificationQueue.scheduled_for <= now,
                 )
+                if tenant_id is not None:
+                    query = query.filter(NotificationQueue.tenant_id == tenant_id)
+                pending = query.limit(batch_size).all()
             except Exception as e:
                 logger.error(f"Error querying notification queue: {e}", exc_info=True)
                 db.rollback()

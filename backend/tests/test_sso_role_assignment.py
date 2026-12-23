@@ -150,6 +150,7 @@ def _sso_payload(default_role_id=None):
         "client_id": "client",
         "client_secret": "secret",
         "auto_provision_enabled": True,
+        "domain_restriction": "test.com",
     }
     if default_role_id is not None:
         payload["default_role_id"] = str(default_role_id)
@@ -197,6 +198,7 @@ def test_auto_provision_falls_back_to_same_tenant_viewer(sso_db):
         client_id="client",
         client_secret_encrypted=encrypt_secret("secret"),
         auto_provision_enabled=True,
+        domain_restriction="example.com",
         default_role_id=ctx["foreign_admin"].id,
     )
     sso_db.add(config)

@@ -8,6 +8,13 @@ from app.schemas.sso import TenantSSOConfigCreate, TenantSSOConfigUpdate
 from app.services.sso_encryption import encrypt_secret
 
 
+def _assert_auto_provision_safe(auto_provision_enabled, domain_restriction) -> None:
+    if auto_provision_enabled and not (domain_restriction or "").strip():
+        raise ValueError(
+            "auto_provision_enabled requires domain_restriction"
+        )
+
+
 def _assert_default_role_in_tenant(db: Session, tenant_id: uuid.UUID, role_id) -> None:
     if role_id is None:
         return
@@ -47,6 +54,9 @@ def create_sso_config(
         raise ValueError("SSO configuration already exists for this tenant")
     
     _assert_default_role_in_tenant(db, tenant_id, sso_config.default_role_id)
+    _assert_auto_provision_safe(
+        sso_config.auto_provision_enabled, sso_config.domain_restriction
+    )
 
     # Encrypt client secret
     config_data = sso_config.model_dump()
@@ -77,6 +87,14 @@ def update_sso_config(
     update_data = sso_config_update.model_dump(exclude_unset=True)
     if "default_role_id" in update_data:
         _assert_default_role_in_tenant(db, tenant_id, update_data.get("default_role_id"))
+
+    auto_provision = update_data.get(
+        "auto_provision_enabled", db_sso_config.auto_provision_enabled
+    )
+    domain_restriction = update_data.get(
+        "domain_restriction", db_sso_config.domain_restriction
+    )
+    _assert_auto_provision_safe(auto_provision, domain_restriction)
     
     # Encrypt client_secret if provided AND not empty
     # If client_secret is empty string, preserve existing secret (don't update it)

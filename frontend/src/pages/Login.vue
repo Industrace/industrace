@@ -118,7 +118,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useAuthStore } from '../store/auth'
 import { useI18n } from 'vue-i18n'
@@ -142,16 +142,37 @@ const passwordError = ref('')
 const ssoEnabled = ref(false)
 const ssoProvider = ref(null)
 const ssoLoading = ref(false)
+const ssoTenantId = ref(null)
 
 const toast = useToast()
 const authStore = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 const { t } = useI18n()
+
+async function resolveSSOTenantId() {
+  const fromQuery = route.query.tenant_id
+  if (typeof fromQuery === 'string' && fromQuery.trim()) {
+    return fromQuery.trim()
+  }
+  const fromEnv = import.meta.env.VITE_DEFAULT_TENANT_ID
+  if (fromEnv) {
+    return String(fromEnv)
+  }
+  const bootstrap = await api.getSSOBootstrap()
+  return bootstrap.data?.tenant_id || null
+}
 
 // Check SSO availability on mount
 onMounted(async () => {
   try {
-    const response = await api.checkSSOEnabled()
+    const tenantId = await resolveSSOTenantId()
+    ssoTenantId.value = tenantId
+    if (!tenantId) {
+      ssoEnabled.value = false
+      return
+    }
+    const response = await api.checkSSOEnabled(tenantId)
     ssoEnabled.value = response.data.enabled || false
     ssoProvider.value = response.data.provider || null
   } catch (error) {
@@ -174,10 +195,12 @@ const ssoButtonLabel = computed(() => {
 const handleSSOLogin = () => {
   ssoLoading.value = true
   try {
-    // Redirect directly to SSO authorization endpoint
-    // The backend will handle tenant detection and redirect to provider
     const provider = ssoProvider.value || 'azure_ad'
-    window.location.href = `/api/auth/sso/${provider}/authorize`
+    if (!ssoTenantId.value) {
+      throw new Error('tenant_id required')
+    }
+    const params = new URLSearchParams({ tenant_id: ssoTenantId.value })
+    window.location.href = `/api/auth/sso/${provider}/authorize?${params.toString()}`
   } catch (error) {
     console.error('SSO login error:', error)
     toast.add({
@@ -246,6 +269,10 @@ const handleSubmit = async () => {
       detail: t('login.messages.success'),
       life: 3000
     })
+    if (authStore.user?.password_change_required) {
+      router.push('/profile')
+      return
+    }
     router.push('/')
   } catch (error) {
     const errorCode = error.response?.data?.error_code

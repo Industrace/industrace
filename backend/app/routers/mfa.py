@@ -27,6 +27,7 @@ from app.services.auth import (
     get_current_user_or_mfa_setup,
     verify_password,
 )
+from app.services.rate_limiter import check_rate_limit_strict
 from app.services.rbac import require_permission
 from app.services.audit_log import create_audit_log, resolve_audit_language
 from app.services.security_logging import log_mfa_event
@@ -110,9 +111,28 @@ def mfa_verify_setup(
             detail="Call /users/me/mfa/setup first.",
         )
 
+    if not check_rate_limit_strict(request, app_settings.RATE_LIMIT_STRICT):
+        raise ErrorCodeException(
+            status_code=429,
+            error_code=ErrorCode.RATE_LIMIT_EXCEEDED,
+            detail="Too many attempts. Try again later.",
+        )
+
+    if mfa_service.is_mfa_locked(current_user):
+        raise ErrorCodeException(
+            status_code=403,
+            error_code=ErrorCode.MFA_LOCKED,
+            detail=f"MFA locked until {current_user.mfa_locked_until.isoformat()}.",
+        )
+
     if not mfa_service.verify_totp_for_user(current_user, body.code):
+        mfa_service.register_mfa_failure(current_user)
+        db.commit()
+        if mfa_service.is_mfa_locked(current_user):
+            raise ErrorCodeException(status_code=403, error_code=ErrorCode.MFA_LOCKED)
         raise ErrorCodeException(status_code=400, error_code=ErrorCode.MFA_INVALID_CODE)
 
+    mfa_service.reset_mfa_failures(current_user)
     current_user.totp_enabled = True
     current_user.totp_verified_at = datetime.utcnow()
     codes = mfa_service.generate_backup_codes(db, current_user.id)

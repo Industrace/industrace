@@ -414,7 +414,7 @@ def test_api_generate_and_download_kit_with_options(print_api):
 
     # Reject filenames that are not printed-kit PDFs
     denied = client.get("/print/kit/download/not-a-kit.pdf")
-    assert denied.status_code == 403
+    assert denied.status_code == 404
 
     missing = client.get("/print/kit/download/printed-kit-does-not-exist.pdf")
     assert missing.status_code == 404

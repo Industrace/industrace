@@ -18,7 +18,7 @@ class TenantSSOConfigBase(BaseModel):
     userinfo_endpoint: Optional[str] = None
     jwks_uri: Optional[str] = None
     scopes: List[str] = Field(default=["openid", "profile", "email"])
-    auto_provision_enabled: bool = True
+    auto_provision_enabled: bool = False
     default_role_id: Optional[uuid.UUID] = None
     domain_restriction: Optional[str] = None
     redirect_uri: Optional[str] = None

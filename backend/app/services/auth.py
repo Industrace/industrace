@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from jose import JWTError, jwt, ExpiredSignatureError
 from datetime import datetime, timedelta
+from uuid import UUID
 import logging
 
 from app.database import get_db
@@ -19,6 +20,32 @@ logger = logging.getLogger(__name__)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer()
+
+# Paths a user with password_change_required may still call.
+_PASSWORD_CHANGE_ALLOWED_PATHS = frozenset(
+    {
+        "/users/me",
+        "/users/reset-password",
+    }
+)
+
+
+def _normalize_request_path(path: str) -> str:
+    if not path:
+        return "/"
+    stripped = path.rstrip("/")
+    return stripped or "/"
+
+
+def _enforce_password_change_gate(request: Request, user: User) -> None:
+    if not getattr(user, "password_change_required", False):
+        return
+    if _normalize_request_path(request.url.path) in _PASSWORD_CHANGE_ALLOWED_PATHS:
+        return
+    raise ErrorCodeException(
+        status_code=403,
+        error_code=ErrorCode.PASSWORD_CHANGE_REQUIRED,
+    )
 
 
 def verify_password(plain_password, hashed_password):
@@ -165,7 +192,12 @@ async def get_current_user(
         logger.warning(f"Errore JWT generico: {e}")
         raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
 
-    user = db.query(User).filter(User.id == user_id).first()
+    try:
+        user_uuid = UUID(str(user_id))
+    except (TypeError, ValueError):
+        raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
+
+    user = db.query(User).filter(User.id == user_uuid).first()
     if user is None:
         raise ErrorCodeException(status_code=401, error_code=ErrorCode.USER_NOT_FOUND)
     
@@ -176,6 +208,11 @@ async def get_current_user(
     # Deactivated users must not keep using active sessions.
     if not user.is_active:
         raise ErrorCodeException(status_code=401, error_code=ErrorCode.ACCESS_DENIED)
+
+    if not tenant_id or str(user.tenant_id) != str(tenant_id):
+        raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
+
+    _enforce_password_change_gate(request, user)
     
     return user
 
@@ -222,10 +259,20 @@ async def get_current_user_or_mfa_setup(
         raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
 
     user_id = payload.get("sub")
+    tenant_id = payload.get("tenant_id")
     if not user_id:
         raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
 
-    user = db.query(User).filter(User.id == user_id).first()
+    try:
+        user_uuid = UUID(str(user_id))
+    except (TypeError, ValueError):
+        raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
+
+    user = db.query(User).filter(User.id == user_uuid).first()
     if user is None or user.deleted_at is not None or not user.is_active:
         raise ErrorCodeException(status_code=401, error_code=ErrorCode.USER_NOT_FOUND)
+    if not tenant_id or str(user.tenant_id) != str(tenant_id):
+        raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
+    if token_type == "access":
+        _enforce_password_change_gate(request, user)
     return user

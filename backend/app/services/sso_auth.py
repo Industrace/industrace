@@ -92,6 +92,28 @@ class SSOAuthService:
     def _assert_user_can_authenticate(user: User) -> None:
         if user.deleted_at is not None or not user.is_active:
             raise ValueError("User account is disabled")
+
+    @staticmethod
+    def email_is_verified(user_info: Dict[str, Any], provider_type: Optional[str]) -> bool:
+        """Return True when the IdP asserts the email is verified.
+
+        Azure AD Graph /me does not emit email_verified. Organizational accounts
+        authenticated against the configured tenant directory are treated as
+        verified when mail or userPrincipalName is present.
+        """
+        for key in ("email_verified", "verified_email"):
+            if key not in user_info:
+                continue
+            value = user_info.get(key)
+            if value is True or str(value).strip().lower() in ("true", "1", "yes"):
+                return True
+            if value is False or str(value).strip().lower() in ("false", "0", "no"):
+                return False
+        if provider_type == "azure_ad" and (
+            user_info.get("mail") or user_info.get("userPrincipalName")
+        ):
+            return True
+        return False
     
     @staticmethod
     def get_authorization_url(
@@ -402,6 +424,18 @@ class SSOAuthService:
                 logger.error(f"HTTP error getting user info: {response.status_code} - {error_detail}")
                 raise ValueError(f"Failed to get user info: {response.status_code} - {error_detail}")
             user_info = response.json()
+            id_token = (token_response or {}).get("id_token")
+            if id_token:
+                try:
+                    claims = await SSOAuthService._verified_oidc_claims(config, id_token)
+                    if "email_verified" in claims and "email_verified" not in user_info:
+                        user_info["email_verified"] = claims.get("email_verified")
+                    if "verified_email" in claims and "verified_email" not in user_info:
+                        user_info["verified_email"] = claims.get("verified_email")
+                except Exception as claim_error:
+                    logger.info(
+                        "Could not merge email_verified from id_token: %s", claim_error
+                    )
             logger.info(f"Successfully retrieved user info for provider {config.provider_type}")
             return user_info
         except UnsafeURLError as e:
@@ -494,6 +528,14 @@ class SSOAuthService:
         
         if user:
             SSOAuthService._assert_user_can_authenticate(user)
+            if not SSOAuthService.email_is_verified(user_info, config.provider_type):
+                logger.warning(
+                    "Refusing to link SSO identity to local account %s: email is not verified",
+                    user.id,
+                )
+                raise ValueError(
+                    "Email is not verified by the identity provider. Local account was not linked."
+                )
             logger.info(f"Found existing user by email: {user.id} ({user.email}), linking to SSO")
             # Link existing user to SSO
             user.external_id = external_id
@@ -509,6 +551,16 @@ class SSOAuthService:
         if not config.auto_provision_enabled:
             logger.warning(f"Auto-provisioning disabled. User {email} not found and cannot be created.")
             raise ValueError("Auto-provisioning is disabled. User not found and cannot be created.")
+
+        if not (config.domain_restriction or "").strip():
+            logger.warning(
+                "Auto-provisioning refused for tenant %s: domain_restriction is required",
+                tenant_id,
+            )
+            raise ValueError("Auto-provisioning requires a domain restriction.")
+
+        if not SSOAuthService.email_is_verified(user_info, config.provider_type):
+            raise ValueError("Email is not verified by the identity provider.")
         
         logger.info(f"Auto-provisioning enabled. Creating new user for {email}")
         

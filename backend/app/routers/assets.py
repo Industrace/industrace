@@ -1594,24 +1594,53 @@ def get_asset_communications(
     comms = (
         db.query(AssetCommunication)
         .filter(
+            AssetCommunication.tenant_id == current_user.tenant_id,
             (AssetCommunication.src_interface_id.in_(interface_ids))
-            | (AssetCommunication.dst_interface_id.in_(interface_ids))
+            | (AssetCommunication.dst_interface_id.in_(interface_ids)),
         )
         .all()
     )
 
     results = []
     for c in comms:
-        # Retrieve all involved entities
-        src_iface = c.src_interface
-        dst_iface = c.dst_interface
+        # Retrieve all involved entities in the current tenant only
+        src_iface = (
+            db.query(AssetInterface)
+            .filter(
+                AssetInterface.id == c.src_interface_id,
+                AssetInterface.tenant_id == current_user.tenant_id,
+            )
+            .first()
+            if c.src_interface_id
+            else None
+        )
+        dst_iface = (
+            db.query(AssetInterface)
+            .filter(
+                AssetInterface.id == c.dst_interface_id,
+                AssetInterface.tenant_id == current_user.tenant_id,
+            )
+            .first()
+            if c.dst_interface_id
+            else None
+        )
         src_asset = (
-            db.query(Asset).filter(Asset.id == src_iface.asset_id).first()
+            db.query(Asset)
+            .filter(
+                Asset.id == src_iface.asset_id,
+                Asset.tenant_id == current_user.tenant_id,
+            )
+            .first()
             if src_iface
             else None
         )
         dst_asset = (
-            db.query(Asset).filter(Asset.id == dst_iface.asset_id).first()
+            db.query(Asset)
+            .filter(
+                Asset.id == dst_iface.asset_id,
+                Asset.tenant_id == current_user.tenant_id,
+            )
+            .first()
             if dst_iface
             else None
         )

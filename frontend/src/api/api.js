@@ -738,6 +738,9 @@ export default {
     const params = tenantId ? { tenant_id: tenantId } : {}
     return api.get('/auth/sso/enabled', { params })
   },
+  getSSOBootstrap() {
+    return api.get('/auth/sso/bootstrap')
+  },
   getSSOConfig() {
     return api.get('/auth/sso/config')
   },

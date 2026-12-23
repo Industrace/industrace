@@ -106,6 +106,13 @@ router.beforeEach(async (to, from, next) => {
     const auth = useAuthStore()
     try {
       await auth.fetchUser(true)
+      if (
+        auth.user?.password_change_required &&
+        to.path !== '/profile'
+      ) {
+        next('/profile')
+        return
+      }
       if (to.meta.requiresIec62443) {
         const { isIec62443Enabled } = useTenantFeatures()
         if (!isIec62443Enabled.value) {

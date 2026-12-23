@@ -478,7 +478,10 @@ def list_users(
     users = (
         db.query(User)
         .options(joinedload(User.role))
-        .filter(User.tenant_id == current_user.tenant_id)
+        .filter(
+            User.tenant_id == current_user.tenant_id,
+            User.deleted_at == None,
+        )
         .offset(skip)
         .limit(limit)
         .all()
@@ -505,6 +508,7 @@ def reset_password(
     # Generate temporary password
     new_password = secrets.token_urlsafe(10)
     user.password_hash = get_password_hash(new_password)
+    user.password_change_required = True
     db.commit()
     
     # Return the temporary password to the admin

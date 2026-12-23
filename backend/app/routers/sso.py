@@ -45,6 +45,49 @@ router = APIRouter(
 )
 
 
+def _registered_redirect_uri(sso_config) -> str:
+    registered = None
+    if sso_config is not None:
+        registered = (sso_config.redirect_uri or "").strip() or None
+    return registered or settings.SSO_REDIRECT_URI
+
+
+def _resolve_redirect_uri(sso_config, requested: Optional[str]) -> str:
+    registered = _registered_redirect_uri(sso_config)
+    candidate = (requested or "").strip()
+    if candidate and candidate != registered:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="redirect_uri does not match the registered value",
+        )
+    return registered
+
+
+def _require_tenant_id(tenant_id: Optional[uuid.UUID]) -> uuid.UUID:
+    if not tenant_id:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.TENANT_ID_REQUIRED,
+            detail="tenant_id required",
+        )
+    return tenant_id
+
+
+# Public helper for the login page: single-tenant installs can discover tenant_id.
+@router.get("/bootstrap")
+async def sso_login_bootstrap(db: Session = Depends(get_db)):
+    tenants = (
+        db.query(Tenant)
+        .filter(Tenant.is_active == True)
+        .limit(2)
+        .all()
+    )
+    if len(tenants) == 1:
+        return {"tenant_id": str(tenants[0].id), "tenant_required": False}
+    return {"tenant_id": None, "tenant_required": True}
+
+
 # Public endpoint to check if SSO is enabled (for login page)
 @router.get("/enabled")
 async def check_sso_enabled(
@@ -54,14 +97,9 @@ async def check_sso_enabled(
     """
     Public endpoint to check if SSO is enabled for a tenant.
     Used by login page to show/hide SSO button.
+    tenant_id is required so callers cannot probe the first tenant implicitly.
     """
-    # If tenant_id not provided, try to get from first tenant (for testing)
-    if not tenant_id:
-        tenant = db.query(Tenant).first()
-        if tenant:
-            tenant_id = tenant.id
-        else:
-            return {"enabled": False, "provider": None}
+    tenant_id = _require_tenant_id(tenant_id)
     
     sso_config = crud_sso.get_sso_config(db, tenant_id)
     if not sso_config or not sso_config.enabled:
@@ -246,7 +284,7 @@ async def sso_connect_start(
             enabled=False,
             client_id="",  # Will be set after callback
             client_secret="",  # Will be set after callback
-            redirect_uri=connect_start.redirect_uri or settings.SSO_REDIRECT_URI
+            redirect_uri=settings.SSO_REDIRECT_URI
         )
         sso_config = crud_sso.create_sso_config(
             db, temp_config, current_user.tenant_id, current_user.id
@@ -258,7 +296,7 @@ async def sso_connect_start(
     
     store_sso_state(state, code_verifier, current_user.tenant_id, db)
 
-    redirect_uri = connect_start.redirect_uri or settings.SSO_REDIRECT_URI
+    redirect_uri = _resolve_redirect_uri(sso_config, connect_start.redirect_uri)
     
     # Get authorization URL
     try:
@@ -290,17 +328,7 @@ async def sso_authorize(
     db: Session = Depends(get_db),
 ):
     """OAuth2 authorization endpoint - redirects to identity provider"""
-    # Get tenant from query or use default
-    if not tenant_id:
-        # Try to get from first tenant (for testing)
-        tenant = db.query(Tenant).first()
-        if not tenant:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="tenant_id required"
-            )
-        tenant_id = tenant.id
+    tenant_id = _require_tenant_id(tenant_id)
     
     sso_config = crud_sso.get_sso_config(db, tenant_id)
     if not sso_config or not sso_config.enabled:
@@ -316,14 +344,14 @@ async def sso_authorize(
             error_code=ErrorCode.INVALID_INPUT,
             detail=f"Provider mismatch: expected {sso_config.provider_type}, got {provider}"
         )
+
+    redirect_uri = _resolve_redirect_uri(sso_config, redirect_uri)
     
     # Generate state and PKCE
     state = SSOAuthService.generate_state()
     code_verifier, code_challenge = SSOAuthService.generate_pkce()
     
     store_sso_state(state, code_verifier, tenant_id, db)
-    
-    redirect_uri = redirect_uri or sso_config.redirect_uri or settings.SSO_REDIRECT_URI
     
     auth_url = SSOAuthService.get_authorization_url(
         sso_config,

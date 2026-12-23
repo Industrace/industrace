@@ -88,14 +88,10 @@ def read_asset_interface(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    interface = get_interface(db, interface_id)
+    interface = get_interface(db, interface_id, tenant_id=current_user.tenant_id)
     if not interface:
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_INTERFACE_NOT_FOUND
-        )
-    if interface.tenant_id != current_user.tenant_id:
-        raise ErrorCodeException(
-            status_code=403, error_code=ErrorCode.UNAUTHORIZED_ASSET_ACCESS
         )
     return interface
 
@@ -119,14 +115,12 @@ def update_asset_interface(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    existing_interface = get_interface(db, interface_id)
+    existing_interface = get_interface(
+        db, interface_id, tenant_id=current_user.tenant_id
+    )
     if not existing_interface:
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_INTERFACE_NOT_FOUND
-        )
-    if existing_interface.tenant_id != current_user.tenant_id:
-        raise ErrorCodeException(
-            status_code=403, error_code=ErrorCode.UNAUTHORIZED_ASSET_ACCESS
         )
 
     interface = update_interface(db, interface_id, interface_in)
@@ -144,14 +138,12 @@ def delete_asset_interface(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    existing_interface = get_interface(db, interface_id)
+    existing_interface = get_interface(
+        db, interface_id, tenant_id=current_user.tenant_id
+    )
     if not existing_interface:
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_INTERFACE_NOT_FOUND
-        )
-    if existing_interface.tenant_id != current_user.tenant_id:
-        raise ErrorCodeException(
-            status_code=403, error_code=ErrorCode.UNAUTHORIZED_ASSET_ACCESS
         )
 
     interface = delete_interface(db, interface_id)

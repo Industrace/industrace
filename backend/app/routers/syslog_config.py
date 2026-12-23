@@ -18,6 +18,11 @@ from app.services.audit_decorator import audit_log_action
 from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
 from app.services.syslog_forwarder import _format_bsd_message, _send_udp, _send_tcp
+from app.services.outbound_hosts import (
+    UnsafeOutboundHostError,
+    validate_outbound_service_host,
+    validate_outbound_service_port,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +81,19 @@ def set_syslog_config(
     facility = config_in.facility if config_in.facility is not None else 16
     facility = max(0, min(23, facility))
 
+    safe_host = config_in.host
+    safe_port = config_in.port or 514
+    if safe_host:
+        try:
+            safe_host = validate_outbound_service_host(safe_host)
+            safe_port = validate_outbound_service_port(safe_port, 514)
+        except UnsafeOutboundHostError:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="Syslog destination is not allowed.",
+            )
+
     config = (
         db.query(TenantSyslogConfig)
         .filter(TenantSyslogConfig.tenant_id == current_user.tenant_id)
@@ -83,8 +101,8 @@ def set_syslog_config(
     )
 
     data = {
-        "host": config_in.host,
-        "port": config_in.port or 514,
+        "host": safe_host,
+        "port": safe_port,
         "protocol": protocol,
         "facility": facility,
         "enabled": config_in.enabled if config_in.enabled is not None else False,
@@ -107,7 +125,7 @@ def set_syslog_config(
         raise ErrorCodeException(
             status_code=400,
             error_code=ErrorCode.SYSLOG_CONFIG_SAVE_ERROR,
-            detail=f"Error saving syslog configuration: {str(e)}",
+            detail="Error saving syslog configuration.",
         )
 
 
@@ -135,6 +153,24 @@ def update_syslog_config(
         updates["protocol"] = "udp"
     if "facility" in updates:
         updates["facility"] = max(0, min(23, updates["facility"]))
+    if updates.get("host"):
+        try:
+            updates["host"] = validate_outbound_service_host(updates["host"])
+        except UnsafeOutboundHostError:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="Syslog destination is not allowed.",
+            )
+    if "port" in updates and updates["port"] is not None:
+        try:
+            updates["port"] = validate_outbound_service_port(updates["port"], 514)
+        except UnsafeOutboundHostError:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="Syslog destination is not allowed.",
+            )
 
     for key, value in updates.items():
         setattr(config, key, value)
@@ -152,34 +188,53 @@ def test_syslog_config(
     perm=Depends(require_permission("external_log", 2)),
 ):
     """
-    Invia un messaggio di test al server syslog configurato.
-    Usa i parametri passati nel body oppure quelli salvati in DB.
+    Send a test message to the configured syslog collector.
+
+    Internal RFC1918 collectors are allowed because on-prem syslog is a
+    legitimate destination. Loopback, metadata, and link-local hosts are
+    blocked. Prefer persisted config when the body host is empty or matches
+    the saved host. Raw connection errors are not returned to the client.
     """
-    host = config_data.host
-    port = config_data.port or 514
-    protocol = (config_data.protocol or "udp").lower()
+    persisted = (
+        db.query(TenantSyslogConfig)
+        .filter(TenantSyslogConfig.tenant_id == current_user.tenant_id)
+        .first()
+    )
+    requested_host = (config_data.host or "").strip()
+    use_persisted = bool(persisted and persisted.host) and (
+        not requested_host or requested_host == (persisted.host or "").strip()
+    )
+
+    if use_persisted:
+        host = persisted.host
+        port = persisted.port or 514
+        protocol = (persisted.protocol or "udp").lower()
+        facility = persisted.facility if persisted.facility is not None else 16
+    elif requested_host:
+        host = requested_host
+        port = config_data.port or 514
+        protocol = (config_data.protocol or "udp").lower()
+        facility = config_data.facility if config_data.facility is not None else 16
+    else:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.SYSLOG_CONFIG_NOT_FOUND,
+            detail="Save the syslog configuration before testing, or provide a host.",
+        )
+
     if protocol not in ("udp", "tcp"):
         protocol = "udp"
-    facility = config_data.facility if config_data.facility is not None else 16
     facility = max(0, min(23, facility))
 
-    if not host or not host.strip():
-        # Prova a usare la config salvata
-        config = (
-            db.query(TenantSyslogConfig)
-            .filter(TenantSyslogConfig.tenant_id == current_user.tenant_id)
-            .first()
+    try:
+        host = validate_outbound_service_host(host)
+        port = validate_outbound_service_port(port, 514)
+    except UnsafeOutboundHostError:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="Syslog destination is not allowed.",
         )
-        if not config or not config.host:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.SYSLOG_CONFIG_NOT_FOUND,
-                detail="Indicare host (e porta) del server syslog o salvare prima la configurazione.",
-            )
-        host = config.host
-        port = config.port or 514
-        protocol = (config.protocol or "udp").lower()
-        facility = config.facility if config.facility is not None else 16
 
     message = '{"test": true, "message": "Industrace syslog test", "source": "industrace-audit"}'
     data = _format_bsd_message(facility, "industrace-audit", message)
@@ -195,5 +250,5 @@ def test_syslog_config(
         raise ErrorCodeException(
             status_code=400,
             error_code=ErrorCode.SYSLOG_SEND_ERROR,
-            detail=f"Impossibile inviare il messaggio di test al server syslog: {str(e)}",
+            detail="Unable to send the syslog test message.",
         )
