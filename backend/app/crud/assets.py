@@ -210,7 +210,7 @@ def update_asset(
 ) -> Optional[Asset]:
     """Update an existing asset"""
     db_asset = get_asset(db, asset_id)
-    if not db_asset:
+    if not db_asset or db_asset.tenant_id != tenant_id:
         return None
     RELATIONSHIP_FIELDS = {
         "manufacturer",
@@ -259,10 +259,13 @@ def update_asset(
 
 
 def update_asset_status(
-    db: Session, asset_id: uuid.UUID, status: str
+    db: Session, asset_id: uuid.UUID, status: str, tenant_id: Optional[uuid.UUID] = None
 ) -> Optional[Asset]:
     """Update the status of an asset"""
-    db_asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    query = db.query(Asset).filter(Asset.id == asset_id)
+    if tenant_id is not None:
+        query = query.filter(Asset.tenant_id == tenant_id)
+    db_asset = query.first()
     if db_asset:
         db_asset.status = status
         db.commit()
@@ -270,9 +273,14 @@ def update_asset_status(
     return db_asset
 
 
-def delete_asset(db: Session, asset_id: uuid.UUID) -> bool:
+def delete_asset(
+    db: Session, asset_id: uuid.UUID, tenant_id: Optional[uuid.UUID] = None
+) -> bool:
     """Delete an asset"""
-    db_asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    query = db.query(Asset).filter(Asset.id == asset_id)
+    if tenant_id is not None:
+        query = query.filter(Asset.tenant_id == tenant_id)
+    db_asset = query.first()
     if db_asset:
         db.delete(db_asset)
         db.commit()
@@ -316,10 +324,17 @@ def get_asset_hierarchy(db: Session, root_asset_id: uuid.UUID) -> dict:
 
 
 def update_asset_custom_fields(
-    db: Session, asset_id: uuid.UUID, update_data: AssetCustomFieldUpdate
+    db: Session,
+    asset_id: uuid.UUID,
+    update_data: AssetCustomFieldUpdate,
+    tenant_id: uuid.UUID,
 ) -> Optional[Asset]:
     """Update the custom fields of an asset"""
-    db_asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    db_asset = (
+        db.query(Asset)
+        .filter(Asset.id == asset_id, Asset.tenant_id == tenant_id)
+        .first()
+    )
     if not db_asset:
         return None
 
@@ -338,9 +353,19 @@ def update_asset_custom_fields(
     return db_asset
 
 
-def update_asset_position(db: Session, asset_id: uuid.UUID, map_x: float, map_y: float):
+def update_asset_position(
+    db: Session,
+    asset_id: uuid.UUID,
+    map_x: float,
+    map_y: float,
+    tenant_id: uuid.UUID,
+):
     """Update the position of an asset"""
-    db_asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    db_asset = (
+        db.query(Asset)
+        .filter(Asset.id == asset_id, Asset.tenant_id == tenant_id)
+        .first()
+    )
     if db_asset is None:
         return None
     db_asset.map_x = map_x

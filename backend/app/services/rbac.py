@@ -97,6 +97,90 @@ def check_permission(user: User, section: str, min_level: int = 1) -> bool:
     return user_level >= min_level
 
 
+def get_effective_permission_map(role) -> dict:
+    """Return the effective permission map for a role, including inheritance."""
+    if not role:
+        return {}
+    if hasattr(role, "get_effective_permissions"):
+        return role.get_effective_permissions() or {}
+    return role.permissions or {}
+
+
+def role_exceeds_caller_permissions(caller: User, target_role) -> bool:
+    """True if target_role grants any section level higher than the caller."""
+    caller_perms = get_effective_permission_map(getattr(caller, "role", None))
+    target_perms = get_effective_permission_map(target_role)
+    for section, level in target_perms.items():
+        try:
+            target_level = int(level or 0)
+        except (TypeError, ValueError):
+            target_level = 0
+        try:
+            caller_level = int(caller_perms.get(section, 0) or 0)
+        except (TypeError, ValueError):
+            caller_level = 0
+        if target_level > caller_level:
+            return True
+    return False
+
+
+def assert_role_assignment_allowed(
+    db,
+    caller: User,
+    role_id,
+    target_user: Optional[User] = None,
+) -> None:
+    """Reject cross-tenant roles, privilege escalation, and self-role changes.
+
+    Caller must already have users write permission from the router. The target
+    role must belong to the caller tenant and must not grant a higher level on
+    any section than the caller holds. Non-admin callers cannot change their
+    own role_id. Tenant admins (users >= 3) may assign tenant roles at or below
+    their own effective permissions.
+    """
+    from app.errors.exceptions import ErrorCodeException
+    from app.errors.error_codes import ErrorCode
+    from app.models import Role
+
+    if role_id is None:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="role_id is required",
+        )
+
+    role = (
+        db.query(Role)
+        .filter(
+            Role.id == role_id,
+            Role.tenant_id == caller.tenant_id,
+            Role.is_active == True,
+        )
+        .first()
+    )
+    if not role:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ROLE_NOT_FOUND,
+            detail="Role not found",
+        )
+
+    if role_exceeds_caller_permissions(caller, role):
+        raise ErrorCodeException(
+            status_code=403,
+            error_code=ErrorCode.ACCESS_DENIED,
+            detail="Cannot assign a role with higher privileges than the caller",
+        )
+
+    if target_user is not None and target_user.id == caller.id:
+        if target_user.role_id != role_id and get_user_permission_level(caller, "users") < 3:
+            raise ErrorCodeException(
+                status_code=403,
+                error_code=ErrorCode.ACCESS_DENIED,
+                detail="Cannot change your own role",
+            )
+
+
 def get_user_permission_level(user: User, section: str) -> int:
     """
     Ottiene il livello di permesso dell'utente per una sezione specifica.

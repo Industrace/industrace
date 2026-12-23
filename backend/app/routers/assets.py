@@ -1218,7 +1218,7 @@ def update_asset(
     db: Session = Depends(get_db),
 ):
     asset = crud_assets.get_asset(db, asset_id)
-    if not asset:
+    if not asset or asset.tenant_id != current_user.tenant_id:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     
     # Store old risk score before update
@@ -1233,6 +1233,8 @@ def update_asset(
     risk_fields_changed = any(field in update_dict for field in risk_affecting_fields)
     
     result = crud_assets.update_asset(db, asset_id, asset_update, current_user.tenant_id)
+    if not result:
+        raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     
     # Refresh asset to get updated values
     db.refresh(result)
@@ -1401,8 +1403,11 @@ def patch_custom_fields(
     asset_id: uuid.UUID,
     custom_fields_update: AssetCustomFieldUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    asset = crud_assets.update_asset_custom_fields(db, asset_id, custom_fields_update)
+    asset = crud_assets.update_asset_custom_fields(
+        db, asset_id, custom_fields_update, current_user.tenant_id
+    )
     if not asset:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     return asset
@@ -1417,9 +1422,9 @@ def update_asset_position_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     asset = crud_assets.update_asset_position(
-        db, asset_id, position.map_x, position.map_y
+        db, asset_id, position.map_x, position.map_y, current_user.tenant_id
     )
-    if not asset or asset.tenant_id != current_user.tenant_id:
+    if not asset:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     return {"id": asset_id, "map_x": asset.map_x, "map_y": asset.map_y}
 

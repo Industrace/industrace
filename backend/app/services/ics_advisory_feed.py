@@ -184,12 +184,14 @@ def sync_ics_advisory_feed(
     feed_url: Optional[str],
     tenant_id: Optional[uuid.UUID] = None,
     auto_match: bool = True,
+    tenant_scoped: bool = False,
 ) -> Dict[str, Any]:
     return store_ics_advisory_csv(
         db,
         fetch_ics_advisory_csv(feed_url),
         tenant_id,
         auto_match,
+        tenant_scoped=tenant_scoped,
     )
 
 

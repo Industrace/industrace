@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models import User, Tenant
 from app.services.auth import get_current_user
 from app.services.audit_decorator import audit_log_action
-from app.services.rbac import require_permission
+from app.services.rbac import require_permission, assert_role_assignment_allowed
 from app.crud import sso as crud_sso
 from app.schemas.sso import (
     TenantSSOConfigRead,
@@ -617,6 +617,8 @@ async def import_azure_ad_users(
                 error_code=ErrorCode.ASSET_NOT_FOUND,
                 detail="Role not found"
             )
+
+        assert_role_assignment_allowed(db, current_user, import_request.role_id)
         
         logger.info(f"Role verified: {role.name} (id: {role.id})")
         

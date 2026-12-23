@@ -86,17 +86,22 @@ def prefer_tenant_overlay(
 
 def get_vulnerability_by_cve(
     db: Session,
-    cve_id: str
+    cve_id: str,
+    contributed_by_tenant_id: Optional[uuid.UUID] = None,
 ) -> Optional[Vulnerability]:
-    """Get the shared (not tenant-uploaded) vulnerability by CVE ID."""
-    return (
-        db.query(Vulnerability)
-        .filter(
-            Vulnerability.cve_id == cve_id,
-            Vulnerability.contributed_by_tenant_id.is_(None),
+    """Get a vulnerability by CVE ID.
+
+    contributed_by_tenant_id=None looks up the shared catalog row.
+    A tenant id looks up only that tenant's overlay.
+    """
+    query = db.query(Vulnerability).filter(Vulnerability.cve_id == cve_id)
+    if contributed_by_tenant_id is None:
+        query = query.filter(Vulnerability.contributed_by_tenant_id.is_(None))
+    else:
+        query = query.filter(
+            Vulnerability.contributed_by_tenant_id == contributed_by_tenant_id
         )
-        .first()
-    )
+    return query.first()
 
 
 def get_vulnerabilities(
@@ -219,12 +224,18 @@ def get_vulnerabilities(
     # Get total count
     total = base_query.count()
     
-    # Get vulnerabilities with affected assets count
+    # Get vulnerabilities with affected assets count (tenant-scoped when listing for a tenant)
+    asset_vuln_join = Vulnerability.id == AssetVulnerability.vulnerability_id
+    if tenant_id is not None:
+        asset_vuln_join = and_(
+            Vulnerability.id == AssetVulnerability.vulnerability_id,
+            AssetVulnerability.tenant_id == tenant_id,
+        )
     query = db.query(
         Vulnerability,
         func.count(AssetVulnerability.id).label('affected_assets_count')
     ).outerjoin(
-        AssetVulnerability, Vulnerability.id == AssetVulnerability.vulnerability_id
+        AssetVulnerability, asset_vuln_join
     )
     if tenant_id is not None:
         query = query.filter(catalog_visibility_clause(db, tenant_id))
@@ -400,10 +411,16 @@ def get_vulnerabilities(
 
 def create_vulnerability(
     db: Session,
-    vulnerability: VulnerabilityCreate
+    vulnerability: VulnerabilityCreate,
+    contributed_by_tenant_id: Optional[uuid.UUID] = None,
 ) -> Vulnerability:
-    """Create a new vulnerability"""
+    """Create a new vulnerability.
+
+    contributed_by_tenant_id=None is reserved for trusted platform sync.
+    Tenant-created rows must pass the caller tenant id.
+    """
     db_vulnerability = Vulnerability(**vulnerability.model_dump())
+    db_vulnerability.contributed_by_tenant_id = contributed_by_tenant_id
     db.add(db_vulnerability)
     db.commit()
     db.refresh(db_vulnerability)
@@ -413,11 +430,20 @@ def create_vulnerability(
 def update_vulnerability(
     db: Session,
     vulnerability_id: uuid.UUID,
-    vulnerability_update: VulnerabilityUpdate
+    vulnerability_update: VulnerabilityUpdate,
+    contributed_by_tenant_id: Optional[uuid.UUID] = None,
+    restrict_to_owner: bool = False,
 ) -> Optional[Vulnerability]:
-    """Update an existing vulnerability"""
+    """Update an existing vulnerability.
+
+    When restrict_to_owner is True, only a row owned by contributed_by_tenant_id
+    may be updated. Tenant feed sync must pass the caller tenant id so shared
+    catalog rows (owner NULL) cannot be overwritten.
+    """
     db_vulnerability = get_vulnerability(db, vulnerability_id)
     if not db_vulnerability:
+        return None
+    if restrict_to_owner and db_vulnerability.contributed_by_tenant_id != contributed_by_tenant_id:
         return None
     
     update_data = vulnerability_update.model_dump(exclude_unset=True)
@@ -567,20 +593,28 @@ def get_unpatched_vulnerabilities(
 def get_vulnerability_feed_source(
     db: Session,
     feed_source_id: uuid.UUID,
-    tenant_id: Optional[uuid.UUID] = None
+    tenant_id: Optional[uuid.UUID] = None,
+    writable_only: bool = False,
 ) -> Optional[VulnerabilityFeedSource]:
-    """Get a vulnerability feed source"""
+    """Get a vulnerability feed source.
+
+    Listing may include platform feeds (tenant_id IS NULL). Mutations
+    (writable_only=True) are limited to rows owned by the caller tenant.
+    """
     query = db.query(VulnerabilityFeedSource).filter(
         VulnerabilityFeedSource.id == feed_source_id
     )
     
     if tenant_id is not None:
-        query = query.filter(
-            or_(
-                VulnerabilityFeedSource.tenant_id == tenant_id,
-                VulnerabilityFeedSource.tenant_id == None  # system-wide
+        if writable_only:
+            query = query.filter(VulnerabilityFeedSource.tenant_id == tenant_id)
+        else:
+            query = query.filter(
+                or_(
+                    VulnerabilityFeedSource.tenant_id == tenant_id,
+                    VulnerabilityFeedSource.tenant_id == None  # system-wide
+                )
             )
-        )
     
     return query.first()
 
@@ -628,7 +662,7 @@ def update_vulnerability_feed_source(
     """Update an existing vulnerability feed source"""
     db_feed = db.query(VulnerabilityFeedSource).filter(
         VulnerabilityFeedSource.id == feed_source_id,
-        (VulnerabilityFeedSource.tenant_id == tenant_id) | (VulnerabilityFeedSource.tenant_id.is_(None))
+        VulnerabilityFeedSource.tenant_id == tenant_id,
     ).first()
     
     if not db_feed:
@@ -651,10 +685,7 @@ def delete_vulnerability_feed_source(
     """Delete a vulnerability feed source"""
     db_feed = db.query(VulnerabilityFeedSource).filter(
         VulnerabilityFeedSource.id == feed_source_id,
-        or_(
-            VulnerabilityFeedSource.tenant_id == tenant_id,
-            VulnerabilityFeedSource.tenant_id.is_(None)
-        )
+        VulnerabilityFeedSource.tenant_id == tenant_id,
     ).first()
 
     if not db_feed:

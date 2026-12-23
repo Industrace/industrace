@@ -372,12 +372,16 @@ def create_vulnerability(
     db: Session = Depends(get_db),
     perm=Depends(require_permission("vulnerabilities", 2)),
 ):
-    """Create a new vulnerability"""
-    new_vulnerability = crud_vulns.create_vulnerability(db, vulnerability)
+    """Create a new vulnerability owned by the caller tenant."""
+    new_vulnerability = crud_vulns.create_vulnerability(
+        db, vulnerability, contributed_by_tenant_id=current_user.tenant_id
+    )
     
-    # Auto-match vulnerabilità a tutti gli asset in background
+    # Auto-match only against assets in the caller tenant
     from app.services.vulnerability_auto_match import VulnerabilityAutoMatcher
-    VulnerabilityAutoMatcher.match_vulnerability_async(new_vulnerability.id, None)  # None = all tenants
+    VulnerabilityAutoMatcher.match_vulnerability_async(
+        new_vulnerability.id, current_user.tenant_id
+    )
     
     return new_vulnerability
 

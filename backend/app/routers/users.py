@@ -16,7 +16,11 @@ from app.models import User, Role
 from app.schemas.user import UserCreate, UserUpdate, UserRead, PasswordChange
 from app.services.auth import get_current_user, get_password_hash
 from app.services.audit_decorator import audit_log_action
-from app.services.rbac import require_permission, require_section_access
+from app.services.rbac import (
+    require_permission,
+    require_section_access,
+    assert_role_assignment_allowed,
+)
 from app.crud import users as crud_users
 from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
@@ -117,6 +121,8 @@ def create_user(
         # Allow weak passwords only if password_change_required is True
         allow_weak = user.password_change_required if hasattr(user, 'password_change_required') else False
         validate_password_strength(user.password, allow_weak=allow_weak)
+
+        assert_role_assignment_allowed(db, current_user, user.role_id)
         
         hashed_password = get_password_hash(user.password)
         db_user = User(
@@ -132,6 +138,9 @@ def create_user(
         db.commit()
         db.refresh(db_user)
         return db_user
+    except ErrorCodeException:
+        db.rollback()
+        raise
     except IntegrityError:
         db.rollback()
         raise ErrorCodeException(
@@ -318,6 +327,9 @@ def import_users_xlsx_confirm(
             .first()
         )
         try:
+            assert_role_assignment_allowed(
+                db, current_user, payload["role_id"], target_user=user
+            )
             if user and user.deleted_at is None:
                 user.name = payload["name"]
                 user.role_id = payload["role_id"]
@@ -393,6 +405,10 @@ def update_user(
     db_user = crud_users.get_user(db, user_id, current_user.tenant_id)
     if not db_user:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.USER_NOT_FOUND)
+    if user.role_id is not None:
+        assert_role_assignment_allowed(
+            db, current_user, user.role_id, target_user=db_user
+        )
     return crud_users.update_user(db, db_user, user)
 
 
