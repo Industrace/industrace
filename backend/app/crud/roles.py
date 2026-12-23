@@ -100,14 +100,29 @@ def list_roles_with_effective_permissions(db: Session, skip: int = 0, limit: int
     return result
 
 
-def get_role_hierarchy(db: Session, role_id: uuid.UUID) -> Optional[Dict[str, Any]]:
+def get_role_hierarchy(
+    db: Session, role_id: uuid.UUID, tenant_id: Optional[uuid.UUID] = None
+) -> Optional[Dict[str, Any]]:
     """Get role hierarchy (parent and children)"""
     role = get_role(db, role_id)
     if not role:
         return None
+    if tenant_id is not None and role.tenant_id != tenant_id:
+        return None
     
     # Get children roles
-    children = db.query(Role).filter(Role.parent_role_id == role_id).all()
+    children_query = db.query(Role).filter(Role.parent_role_id == role_id)
+    if tenant_id is not None:
+        children_query = children_query.filter(Role.tenant_id == tenant_id)
+    children = children_query.all()
+
+    parent = None
+    if role.parent_role and (tenant_id is None or role.parent_role.tenant_id == tenant_id):
+        parent = {
+            "id": role.parent_role.id,
+            "name": role.parent_role.name,
+            "description": role.parent_role.description
+        }
     
     return {
         "role": {
@@ -115,11 +130,7 @@ def get_role_hierarchy(db: Session, role_id: uuid.UUID) -> Optional[Dict[str, An
             "name": role.name,
             "description": role.description
         },
-        "parent": {
-            "id": role.parent_role.id,
-            "name": role.parent_role.name,
-            "description": role.parent_role.description
-        } if role.parent_role else None,
+        "parent": parent,
         "children": [
             {
                 "id": child.id,
@@ -168,7 +179,12 @@ def get_available_parent_roles(db: Session, exclude_role_id: Optional[uuid.UUID]
     return query.all()
 
 
-def validate_role_hierarchy(db: Session, role_id: Optional[uuid.UUID], parent_role_id: uuid.UUID) -> bool:
+def validate_role_hierarchy(
+    db: Session,
+    role_id: Optional[uuid.UUID],
+    parent_role_id: uuid.UUID,
+    tenant_id: Optional[uuid.UUID] = None,
+) -> bool:
     """Validate that setting parent_role_id doesn't create circular references"""
     if role_id and role_id == parent_role_id:
         return False
@@ -185,7 +201,9 @@ def validate_role_hierarchy(db: Session, role_id: Optional[uuid.UUID], parent_ro
         parent_role = db.query(Role).filter(Role.id == current_parent_id).first()
         
         if not parent_role:
-            break
+            return False
+        if tenant_id is not None and parent_role.tenant_id != tenant_id:
+            return False
             
         current_parent_id = parent_role.parent_role_id
     

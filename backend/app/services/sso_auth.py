@@ -385,13 +385,27 @@ class SSOAuthService:
         
         logger.info(f"Auto-provisioning enabled. Creating new user for {email}")
         
-        # Create new user
+        # Create new user. Only assign a role that belongs to this tenant.
         default_role_id = config.default_role_id
+        assigned_role = None
+        if default_role_id:
+            assigned_role = db.query(Role).filter(
+                Role.id == default_role_id,
+                Role.tenant_id == tenant_id,
+                Role.is_active == True,
+            ).first()
+            if not assigned_role:
+                logger.warning(
+                    f"SSO default_role_id {default_role_id} is invalid for tenant {tenant_id}; falling back to viewer"
+                )
+                default_role_id = None
+
         if not default_role_id:
             # Get default 'viewer' role
             viewer_role = db.query(Role).filter(
                 Role.name == "viewer",
-                Role.tenant_id == tenant_id
+                Role.tenant_id == tenant_id,
+                Role.is_active == True,
             ).first()
             if viewer_role:
                 default_role_id = viewer_role.id

@@ -44,6 +44,72 @@ def list_locations_trash(
     )
 
 
+_LOCATION_BULK_UPDATE_FIELDS = frozenset(LocationUpdate.model_fields.keys())
+_LOCATION_BULK_UUID_FIELDS = frozenset({"site_id", "area_id"})
+
+
+def _parse_optional_uuid(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(str(value))
+
+
+def _validate_location_bulk_fields(db: Session, tenant_id: uuid.UUID, fields: dict) -> dict:
+    unknown = set(fields) - _LOCATION_BULK_UPDATE_FIELDS
+    if unknown:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=f"Fields not allowed in bulk update: {', '.join(sorted(unknown))}",
+        )
+
+    sanitized = {}
+    for field, value in fields.items():
+        if field in _LOCATION_BULK_UUID_FIELDS:
+            try:
+                sanitized[field] = _parse_optional_uuid(value)
+            except (TypeError, ValueError):
+                raise ErrorCodeException(
+                    status_code=400,
+                    error_code=ErrorCode.INVALID_INPUT,
+                    detail=f"Invalid UUID for {field}",
+                )
+        else:
+            sanitized[field] = value
+
+    site_id = sanitized.get("site_id")
+    if site_id is not None:
+        site = (
+            db.query(Site)
+            .filter(Site.id == site_id, Site.tenant_id == tenant_id, Site.deleted_at == None)
+            .first()
+        )
+        if not site:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="site_id does not belong to this tenant",
+            )
+
+    area_id = sanitized.get("area_id")
+    if area_id is not None:
+        area = (
+            db.query(Area)
+            .filter(Area.id == area_id, Area.tenant_id == tenant_id, Area.deleted_at == None)
+            .first()
+        )
+        if not area:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="area_id does not belong to this tenant",
+            )
+
+    return sanitized
+
+
 @router.post("/bulk-update")
 def bulk_update_locations(
     ids: List[uuid.UUID] = Body(...),
@@ -53,6 +119,9 @@ def bulk_update_locations(
 ):
     updated = []
     errors = []
+    sanitized_fields = _validate_location_bulk_fields(
+        db, current_user.tenant_id, fields
+    )
     for location_id in ids:
         location = (
             db.query(Location)
@@ -66,9 +135,8 @@ def bulk_update_locations(
         if not location:
             errors.append({"id": str(location_id), "error": "Location not found"})
             continue
-        for key, value in fields.items():
-            if hasattr(location, key):
-                setattr(location, key, value)
+        for key, value in sanitized_fields.items():
+            setattr(location, key, value)
         db.commit()
         updated.append(str(location_id))
     return {"updated": updated, "errors": errors}

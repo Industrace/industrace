@@ -5,12 +5,24 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Request, UploadFile, File, Form, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func
+from sqlalchemy import func, or_
 import pandas as pd
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
-from app.models import User, Asset, AssetCommunication, AssetZoneMembership
+from app.models import (
+    User,
+    Asset,
+    AssetCommunication,
+    AssetZoneMembership,
+    Site,
+    Area,
+    Location,
+    Manufacturer,
+    AssetType,
+    AssetStatus,
+    SecurityZone,
+)
 from app.services.audit_decorator import audit_log_action
 from app.schemas import (
     AssetRead as AssetSchema,
@@ -1077,6 +1089,7 @@ def bulk_update_assets(
 ):
     updated, errors = [], []
     language = resolve_audit_language(current_user, request)
+    fields = _validate_asset_bulk_fields(db, current_user.tenant_id, req.fields)
 
     for asset_id in req.ids:
         asset = (
@@ -1090,14 +1103,13 @@ def bulk_update_assets(
 
         # Prepare old data with names
         old_data = {}
-        for field in req.fields.keys():
+        for field in fields.keys():
             if hasattr(asset, field):
                 old_data[field] = getattr(asset, field)
 
         # Apply the changes
-        for field, value in req.fields.items():
-            if hasattr(asset, field):
-                setattr(asset, field, value)
+        for field, value in fields.items():
+            setattr(asset, field, value)
 
         try:
             db.commit()
@@ -1111,7 +1123,7 @@ def bulk_update_assets(
                 entity="Asset",
                 entity_id=asset_id,
                 old_data=old_data,
-                new_data=req.fields,
+                new_data=fields,
                 language=language,
             )
         except Exception as e:
@@ -1119,6 +1131,168 @@ def bulk_update_assets(
             errors.append({"id": str(asset_id), "error": str(e)})
 
     return {"updated": updated, "errors": errors}
+
+
+_ASSET_BULK_UPDATE_FIELDS = frozenset(
+    set(AssetUpdate.model_fields.keys()) - {"interfaces"}
+)
+_ASSET_BULK_UUID_FIELDS = frozenset(
+    {
+        "manufacturer_id",
+        "site_id",
+        "asset_type_id",
+        "location_id",
+        "area_id",
+        "status_id",
+        "security_zone_id",
+    }
+)
+
+
+def _parse_optional_uuid(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(str(value))
+
+
+def _validate_asset_bulk_fields(db: Session, tenant_id: uuid.UUID, fields: dict) -> dict:
+    unknown = set(fields) - _ASSET_BULK_UPDATE_FIELDS
+    if unknown:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=f"Fields not allowed in bulk update: {', '.join(sorted(unknown))}",
+        )
+
+    sanitized = {}
+    for field, value in fields.items():
+        if field in _ASSET_BULK_UUID_FIELDS:
+            try:
+                sanitized[field] = _parse_optional_uuid(value)
+            except (TypeError, ValueError):
+                raise ErrorCodeException(
+                    status_code=400,
+                    error_code=ErrorCode.INVALID_INPUT,
+                    detail=f"Invalid UUID for {field}",
+                )
+        else:
+            sanitized[field] = value
+
+    site_id = sanitized.get("site_id")
+    if site_id is not None:
+        site = (
+            db.query(Site)
+            .filter(Site.id == site_id, Site.tenant_id == tenant_id, Site.deleted_at == None)
+            .first()
+        )
+        if not site:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="site_id does not belong to this tenant",
+            )
+
+    asset_type_id = sanitized.get("asset_type_id")
+    if asset_type_id is not None:
+        asset_type = (
+            db.query(AssetType)
+            .filter(
+                AssetType.id == asset_type_id,
+                or_(AssetType.tenant_id == tenant_id, AssetType.tenant_id.is_(None)),
+            )
+            .first()
+        )
+        if not asset_type:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="asset_type_id is not available in this tenant",
+            )
+
+    status_id = sanitized.get("status_id")
+    if status_id is not None:
+        asset_status = (
+            db.query(AssetStatus)
+            .filter(
+                AssetStatus.id == status_id,
+                or_(AssetStatus.tenant_id == tenant_id, AssetStatus.tenant_id.is_(None)),
+            )
+            .first()
+        )
+        if not asset_status:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="status_id is not available in this tenant",
+            )
+
+    location_id = sanitized.get("location_id")
+    if location_id is not None:
+        location = (
+            db.query(Location)
+            .filter(
+                Location.id == location_id,
+                Location.tenant_id == tenant_id,
+                Location.deleted_at == None,
+            )
+            .first()
+        )
+        if not location:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="location_id does not belong to this tenant",
+            )
+
+    area_id = sanitized.get("area_id")
+    if area_id is not None:
+        area = (
+            db.query(Area)
+            .filter(Area.id == area_id, Area.tenant_id == tenant_id, Area.deleted_at == None)
+            .first()
+        )
+        if not area:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="area_id does not belong to this tenant",
+            )
+
+    manufacturer_id = sanitized.get("manufacturer_id")
+    if manufacturer_id is not None:
+        manufacturer = (
+            db.query(Manufacturer)
+            .filter(
+                Manufacturer.id == manufacturer_id,
+                Manufacturer.tenant_id == tenant_id,
+                Manufacturer.deleted_at == None,
+            )
+            .first()
+        )
+        if not manufacturer:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="manufacturer_id does not belong to this tenant",
+            )
+
+    security_zone_id = sanitized.get("security_zone_id")
+    if security_zone_id is not None:
+        zone = (
+            db.query(SecurityZone)
+            .filter(SecurityZone.id == security_zone_id, SecurityZone.tenant_id == tenant_id)
+            .first()
+        )
+        if not zone:
+            raise ErrorCodeException(
+                status_code=400,
+                error_code=ErrorCode.INVALID_INPUT,
+                detail="security_zone_id does not belong to this tenant",
+            )
+
+    return sanitized
 
 
 # Bulk soft delete

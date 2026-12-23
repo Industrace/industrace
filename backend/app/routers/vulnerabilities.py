@@ -57,19 +57,8 @@ def create_vulnerability_feed(
     db: Session = Depends(get_db),
     perm=Depends(require_permission("vulnerabilities", 2)),
 ):
-    """Create a new vulnerability feed source"""
-    if feed_source.tenant_id is None:
-        # Only users with delete permission (level 3) can create system-wide feeds
-        from app.services.rbac import get_user_permission_level
-        if get_user_permission_level(current_user, "vulnerabilities") < 3:
-            raise ErrorCodeException(
-                status_code=403,
-                error_code=ErrorCode.ACCESS_DENIED,
-                detail="Only admins can create system-wide feeds"
-            )
-    else:
-        feed_source.tenant_id = current_user.tenant_id
-    
+    """Create a new vulnerability feed source owned by the current tenant."""
+    feed_source.tenant_id = current_user.tenant_id
     return crud_vulns.create_vulnerability_feed_source(db, feed_source)
 
 

@@ -307,3 +307,27 @@ def test_tenant_cannot_mutate_platform_feed(vuln_db):
     )
     assert own_update is not None
     assert own_update.name == "Renamed tenant feed"
+
+
+def test_tenant_admin_cannot_create_platform_feed(vuln_db):
+    tenant, user = _tenant_user(vuln_db, ADMIN_DEFAULT_PERMISSIONS)
+    client = _client(vuln_db, user)
+
+    created = client.post(
+        "/vulnerabilities/feeds",
+        json={
+            "name": "Attempted platform feed",
+            "source_type": "custom",
+            "feed_url": "https://example.invalid/custom",
+            "feed_format": "json",
+            "tenant_id": None,
+        },
+    )
+    assert created.status_code == 201
+    stored = (
+        vuln_db.query(VulnerabilityFeedSource)
+        .filter(VulnerabilityFeedSource.id == uuid.UUID(created.json()["id"]))
+        .one()
+    )
+    assert stored.tenant_id == tenant.id
+    assert stored.tenant_id is not None

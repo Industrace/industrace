@@ -6,7 +6,7 @@ from app.database import get_db
 from app.models import Role, User
 from app.schemas.role import RoleRead, RoleCreate, RoleUpdate
 from app.services.auth import get_current_user
-from app.services.rbac import require_permission
+from app.services.rbac import require_permission, assert_role_definition_allowed
 from app.services.audit_decorator import audit_log_action
 from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
@@ -55,7 +55,10 @@ def get_role_hierarchy(
     perm=Depends(require_permission("roles", 1)),
 ):
     """Get role hierarchy (parent and children)"""
-    hierarchy = crud_roles.get_role_hierarchy(db, role_id)
+    role = crud_roles.get_role(db, role_id)
+    if not role or role.tenant_id != current_user.tenant_id:
+        raise ErrorCodeException(status_code=404, error_code=ErrorCode.ROLE_NOT_FOUND)
+    hierarchy = crud_roles.get_role_hierarchy(db, role_id, tenant_id=current_user.tenant_id)
     if not hierarchy:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ROLE_NOT_FOUND)
     return hierarchy
@@ -90,10 +93,23 @@ def create_role(
 
     # Validate parent role hierarchy if specified
     if role_in.parent_role_id:
-        if not crud_roles.validate_role_hierarchy(db, role_id=None, parent_role_id=role_in.parent_role_id):
+        if not crud_roles.validate_role_hierarchy(
+            db,
+            role_id=None,
+            parent_role_id=role_in.parent_role_id,
+            tenant_id=current_user.tenant_id,
+        ):
             raise ErrorCodeException(
                 status_code=400, error_code=ErrorCode.INVALID_ROLE_HIERARCHY
             )
+
+    assert_role_definition_allowed(
+        db,
+        current_user,
+        role_in.permissions,
+        parent_role_id=role_in.parent_role_id,
+        is_inheritable=role_in.is_inheritable,
+    )
 
     # Add tenant_id to role data
     role_data = role_in.model_dump()
@@ -119,12 +135,38 @@ def update_role(
     if role.tenant_id != current_user.tenant_id:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ROLE_NOT_FOUND)
 
+    update_fields = role_in.model_dump(exclude_unset=True)
+
     # Validate parent role hierarchy if specified
-    if role_in.parent_role_id:
-        if not crud_roles.validate_role_hierarchy(db, role_id, role_in.parent_role_id):
+    if "parent_role_id" in update_fields and role_in.parent_role_id:
+        if not crud_roles.validate_role_hierarchy(
+            db, role_id, role_in.parent_role_id, tenant_id=current_user.tenant_id
+        ):
             raise ErrorCodeException(
                 status_code=400, error_code=ErrorCode.INVALID_ROLE_HIERARCHY
             )
+
+    new_permissions = (
+        role_in.permissions if role_in.permissions is not None else role.permissions
+    )
+    new_parent_id = (
+        role_in.parent_role_id
+        if "parent_role_id" in update_fields
+        else role.parent_role_id
+    )
+    new_inheritable = (
+        role_in.is_inheritable
+        if role_in.is_inheritable is not None
+        else role.is_inheritable
+    )
+    assert_role_definition_allowed(
+        db,
+        current_user,
+        new_permissions,
+        parent_role_id=new_parent_id,
+        is_inheritable=new_inheritable,
+        target_role=role,
+    )
 
     return crud_roles.update_role(db, role, role_in)
 

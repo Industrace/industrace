@@ -99,7 +99,9 @@ def create_sso_config(
     perm=Depends(require_permission("sso", 2)),
 ):
     """Create SSO configuration for current tenant"""
-    
+    if sso_config.default_role_id is not None:
+        assert_role_assignment_allowed(db, current_user, sso_config.default_role_id)
+
     try:
         db_sso_config = crud_sso.create_sso_config(
             db, sso_config, current_user.tenant_id, current_user.id
@@ -122,10 +124,20 @@ def update_sso_config(
     perm=Depends(require_permission("sso", 2)),
 ):
     """Update SSO configuration for current tenant"""
-    
-    db_sso_config = crud_sso.update_sso_config(
-        db, current_user.tenant_id, sso_config_update
-    )
+    update_fields = sso_config_update.model_dump(exclude_unset=True)
+    if update_fields.get("default_role_id") is not None:
+        assert_role_assignment_allowed(db, current_user, update_fields["default_role_id"])
+
+    try:
+        db_sso_config = crud_sso.update_sso_config(
+            db, current_user.tenant_id, sso_config_update
+        )
+    except ValueError as e:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=str(e)
+        )
     if not db_sso_config:
         raise ErrorCodeException(
             status_code=404,
@@ -465,7 +477,11 @@ def get_user_auth_methods(
             error_code=ErrorCode.ACCESS_DENIED
         )
     
-    user = db.query(User).filter(User.id == user_id).first()
+    user = (
+        db.query(User)
+        .filter(User.id == user_id, User.tenant_id == current_user.tenant_id)
+        .first()
+    )
     if not user:
         raise ErrorCodeException(
             status_code=404,
