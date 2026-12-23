@@ -331,3 +331,55 @@ def test_tenant_admin_cannot_create_platform_feed(vuln_db):
     )
     assert stored.tenant_id == tenant.id
     assert stored.tenant_id is not None
+
+
+def _vulnerability(db, title, contributed_by_tenant_id=None, cve_id=None):
+    vuln = Vulnerability(
+        id=uuid.uuid4(),
+        title=title,
+        source="custom",
+        cve_id=cve_id,
+        contributed_by_tenant_id=contributed_by_tenant_id,
+    )
+    db.add(vuln)
+    db.commit()
+    db.refresh(vuln)
+    return vuln
+
+
+def test_asset_vulnerability_link_requires_tenant_asset_and_visible_vuln(vuln_db):
+    tenant_a, user_a = _tenant_user(vuln_db, ADMIN_DEFAULT_PERMISSIONS, "A")
+    tenant_b, _ = _tenant_user(vuln_db, ADMIN_DEFAULT_PERMISSIONS, "B")
+    asset_a = _asset(vuln_db, tenant_a, "Own")
+    asset_b = _asset(vuln_db, tenant_b, "Foreign")
+    global_vuln = _vulnerability(vuln_db, "Global CVE", cve_id="CVE-2024-0001")
+    foreign_vuln = _vulnerability(
+        vuln_db, "Tenant B overlay", contributed_by_tenant_id=tenant_b.id, cve_id="CVE-2024-0002"
+    )
+    client = _client(vuln_db, user_a)
+
+    foreign_asset = client.post(
+        f"/vulnerabilities/assets/{asset_b.id}",
+        json={"vulnerability_id": str(global_vuln.id)},
+    )
+    assert foreign_asset.status_code == 404
+    assert (
+        vuln_db.query(AssetVulnerability)
+        .filter(AssetVulnerability.asset_id == asset_b.id)
+        .count()
+        == 0
+    )
+
+    foreign_vuln_link = client.post(
+        f"/vulnerabilities/assets/{asset_a.id}",
+        json={"vulnerability_id": str(foreign_vuln.id)},
+    )
+    assert foreign_vuln_link.status_code == 404
+
+    own_link = client.post(
+        f"/vulnerabilities/assets/{asset_a.id}",
+        json={"vulnerability_id": str(global_vuln.id)},
+    )
+    assert own_link.status_code == 201, own_link.text
+    assert own_link.json()["asset_id"] == str(asset_a.id)
+    assert own_link.json()["vulnerability_id"] == str(global_vuln.id)

@@ -63,6 +63,20 @@ def get_vulnerability(
     return row
 
 
+def get_visible_vulnerability(
+    db: Session, vulnerability_id: uuid.UUID, tenant_id: uuid.UUID
+) -> Optional[Vulnerability]:
+    """Return a vulnerability only when it is visible in the tenant catalog."""
+    return (
+        db.query(Vulnerability)
+        .filter(
+            Vulnerability.id == vulnerability_id,
+            catalog_visibility_clause(db, tenant_id),
+        )
+        .first()
+    )
+
+
 def prefer_tenant_overlay(
     db: Session, vulnerability: Vulnerability, tenant_id: uuid.UUID
 ) -> Vulnerability:

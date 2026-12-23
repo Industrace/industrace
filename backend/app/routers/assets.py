@@ -45,6 +45,7 @@ from app.schemas.asset import AssetContact, AssetContactCreate
 from app.schemas.asset import AssetBulkUpdateRequest, AssetBulkSoftDeleteRequest
 from app.schemas.asset import RiskScoreRequest, RiskScoreResponse, RiskOverviewResponse
 from app.services.risk_scoring import CompositeRiskScoringEngine
+from app.services.tenant_fk import require_interface, validate_asset_foreign_keys
 import io
 import json
 import math
@@ -72,6 +73,7 @@ def create_asset(
     # Inserisco tenant_id nel body
     data = asset_in.model_dump()
     data["tenant_id"] = current_user.tenant_id
+    validate_asset_foreign_keys(db, current_user.tenant_id, data)
     result = crud_assets.create_asset(db, AssetCreate(**data), current_user.tenant_id)
     
     # Invalida cache dashboard dopo creazione asset
@@ -1180,118 +1182,7 @@ def _validate_asset_bulk_fields(db: Session, tenant_id: uuid.UUID, fields: dict)
         else:
             sanitized[field] = value
 
-    site_id = sanitized.get("site_id")
-    if site_id is not None:
-        site = (
-            db.query(Site)
-            .filter(Site.id == site_id, Site.tenant_id == tenant_id, Site.deleted_at == None)
-            .first()
-        )
-        if not site:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="site_id does not belong to this tenant",
-            )
-
-    asset_type_id = sanitized.get("asset_type_id")
-    if asset_type_id is not None:
-        asset_type = (
-            db.query(AssetType)
-            .filter(
-                AssetType.id == asset_type_id,
-                or_(AssetType.tenant_id == tenant_id, AssetType.tenant_id.is_(None)),
-            )
-            .first()
-        )
-        if not asset_type:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="asset_type_id is not available in this tenant",
-            )
-
-    status_id = sanitized.get("status_id")
-    if status_id is not None:
-        asset_status = (
-            db.query(AssetStatus)
-            .filter(
-                AssetStatus.id == status_id,
-                or_(AssetStatus.tenant_id == tenant_id, AssetStatus.tenant_id.is_(None)),
-            )
-            .first()
-        )
-        if not asset_status:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="status_id is not available in this tenant",
-            )
-
-    location_id = sanitized.get("location_id")
-    if location_id is not None:
-        location = (
-            db.query(Location)
-            .filter(
-                Location.id == location_id,
-                Location.tenant_id == tenant_id,
-                Location.deleted_at == None,
-            )
-            .first()
-        )
-        if not location:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="location_id does not belong to this tenant",
-            )
-
-    area_id = sanitized.get("area_id")
-    if area_id is not None:
-        area = (
-            db.query(Area)
-            .filter(Area.id == area_id, Area.tenant_id == tenant_id, Area.deleted_at == None)
-            .first()
-        )
-        if not area:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="area_id does not belong to this tenant",
-            )
-
-    manufacturer_id = sanitized.get("manufacturer_id")
-    if manufacturer_id is not None:
-        manufacturer = (
-            db.query(Manufacturer)
-            .filter(
-                Manufacturer.id == manufacturer_id,
-                Manufacturer.tenant_id == tenant_id,
-                Manufacturer.deleted_at == None,
-            )
-            .first()
-        )
-        if not manufacturer:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="manufacturer_id does not belong to this tenant",
-            )
-
-    security_zone_id = sanitized.get("security_zone_id")
-    if security_zone_id is not None:
-        zone = (
-            db.query(SecurityZone)
-            .filter(SecurityZone.id == security_zone_id, SecurityZone.tenant_id == tenant_id)
-            .first()
-        )
-        if not zone:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="security_zone_id does not belong to this tenant",
-            )
-
+    validate_asset_foreign_keys(db, tenant_id, sanitized)
     return sanitized
 
 
@@ -1405,6 +1296,19 @@ def update_asset(
     }
     update_dict = asset_update.model_dump(exclude_unset=True)
     risk_fields_changed = any(field in update_dict for field in risk_affecting_fields)
+    validate_asset_foreign_keys(
+        db,
+        current_user.tenant_id,
+        update_dict,
+        current_site_id=asset.site_id,
+    )
+    if "interfaces" in update_dict:
+        for iface in update_dict.get("interfaces") or []:
+            iface_id = iface.get("id") if isinstance(iface, dict) else getattr(iface, "id", None)
+            if iface_id:
+                require_interface(
+                    db, current_user.tenant_id, iface_id, asset_id=asset.id
+                )
     
     result = crud_assets.update_asset(db, asset_id, asset_update, current_user.tenant_id)
     if not result:

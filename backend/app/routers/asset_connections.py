@@ -19,6 +19,7 @@ from app.schemas import (
     AssetConnectionUpdate,
 )
 from app.crud import asset_connections as crud_assetconnections
+from app.services.tenant_fk import validate_connection_foreign_keys
 from app.services.connection_dependency_analyzer import ConnectionDependencyAnalyzer
 from typing import Optional
 from pydantic import BaseModel, ConfigDict
@@ -222,6 +223,15 @@ def create_connection(
     # Set the asset_id as parent_asset_id if not specified
     if not data.parent_asset_id:
         data.parent_asset_id = asset_id
+    validate_connection_foreign_keys(
+        db,
+        current_user.tenant_id,
+        url_asset_id=asset_id,
+        parent_asset_id=data.parent_asset_id,
+        child_asset_id=data.child_asset_id,
+        local_interface_id=data.local_interface_id,
+        remote_interface_id=data.remote_interface_id,
+    )
     return crud_assetconnections.create_asset_connection(
         db, data, current_user.tenant_id
     )
@@ -244,6 +254,16 @@ def update_connection(
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_CONNECTION_NOT_FOUND
         )
+    update_data = data.model_dump(exclude_unset=True)
+    validate_connection_foreign_keys(
+        db,
+        current_user.tenant_id,
+        url_asset_id=asset_id,
+        parent_asset_id=conn.parent_asset_id,
+        child_asset_id=conn.child_asset_id,
+        local_interface_id=update_data.get("local_interface_id", conn.local_interface_id),
+        remote_interface_id=update_data.get("remote_interface_id", conn.remote_interface_id),
+    )
     return crud_assetconnections.update_asset_connection(db, conn, data)
 
 

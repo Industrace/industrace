@@ -488,8 +488,33 @@ def create_asset_vulnerability(
     perm=Depends(require_permission("vulnerabilities", 2)),
 ):
     """Create a new asset-vulnerability link"""
+    asset = (
+        db.query(Asset)
+        .filter(
+            Asset.id == asset_id,
+            Asset.tenant_id == current_user.tenant_id,
+            Asset.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not asset:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+        )
+
+    vulnerability = crud_vulns.get_visible_vulnerability(
+        db, asset_vulnerability.vulnerability_id, current_user.tenant_id
+    )
+    if not vulnerability:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="Vulnerability not found",
+        )
+
     try:
-        return crud_vulns.create_asset_vulnerability(
+        created = crud_vulns.create_asset_vulnerability(
             db, asset_vulnerability, asset_id, current_user.tenant_id
         )
     except ValueError as e:
@@ -498,6 +523,31 @@ def create_asset_vulnerability(
             error_code=ErrorCode.INVALID_INPUT,
             detail=str(e)
         )
+
+    vulnerability_dict = None
+    if created.vulnerability:
+        vulnerability_dict = VulnerabilityRead.model_validate(created.vulnerability).model_dump()
+    return {
+        "id": created.id,
+        "tenant_id": created.tenant_id,
+        "asset_id": created.asset_id,
+        "vulnerability_id": created.vulnerability_id,
+        "match_confidence": created.match_confidence,
+        "match_reason": created.match_reason,
+        "status": created.status,
+        "mitigation_notes": created.mitigation_notes,
+        "risk_impact": created.risk_impact,
+        "patched_date": created.patched_date,
+        "patched_by": created.patched_by,
+        "detected_at": created.detected_at,
+        "updated_at": created.updated_at,
+        "vulnerability": vulnerability_dict,
+        "asset": {
+            "id": str(created.asset.id),
+            "name": created.asset.name,
+            "tag": created.asset.tag,
+        } if created.asset else None,
+    }
 
 
 @router.put("/assets/{asset_id}/vulnerabilities/{asset_vulnerability_id}", response_model=AssetVulnerabilityRead)

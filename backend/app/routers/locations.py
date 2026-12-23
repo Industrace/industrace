@@ -22,6 +22,7 @@ from app.errors.error_codes import ErrorCode
 from app.services.audit_decorator import audit_log_action
 from app.schemas.contact import Contact as ContactSchema
 from app.schemas.location import LocationUpdate
+from app.services.tenant_fk import validate_location_foreign_keys
 
 router = APIRouter(
     prefix="/locations",
@@ -79,34 +80,7 @@ def _validate_location_bulk_fields(db: Session, tenant_id: uuid.UUID, fields: di
         else:
             sanitized[field] = value
 
-    site_id = sanitized.get("site_id")
-    if site_id is not None:
-        site = (
-            db.query(Site)
-            .filter(Site.id == site_id, Site.tenant_id == tenant_id, Site.deleted_at == None)
-            .first()
-        )
-        if not site:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="site_id does not belong to this tenant",
-            )
-
-    area_id = sanitized.get("area_id")
-    if area_id is not None:
-        area = (
-            db.query(Area)
-            .filter(Area.id == area_id, Area.tenant_id == tenant_id, Area.deleted_at == None)
-            .first()
-        )
-        if not area:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="area_id does not belong to this tenant",
-            )
-
+    validate_location_foreign_keys(db, tenant_id, sanitized)
     return sanitized
 
 
@@ -150,6 +124,9 @@ def create_location(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    validate_location_foreign_keys(
+        db, current_user.tenant_id, location.model_dump()
+    )
     return crud_locations.create_location(db, location, current_user.tenant_id)
 
 
@@ -201,6 +178,13 @@ def update_location(
         )
     # Update only provided fields
     update_data = location.model_dump(exclude_unset=True)
+    validate_location_foreign_keys(
+        db,
+        current_user.tenant_id,
+        update_data,
+        current_site_id=db_location.site_id,
+        current_area_id=db_location.area_id,
+    )
     for key, value in update_data.items():
         setattr(db_location, key, value)
     db.commit()

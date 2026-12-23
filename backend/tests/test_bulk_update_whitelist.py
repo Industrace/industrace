@@ -189,6 +189,12 @@ def test_bulk_update_assets_rejects_tenant_id_and_foreign_site(bulk_db):
     bulk_db.refresh(asset_a)
     assert asset_a.name == "Renamed"
 
+    vlan_write = client.post(
+        "/assets/bulk-update",
+        json={"ids": [str(asset_a.id)], "fields": {"vlan": "10"}},
+    )
+    assert vlan_write.status_code == 400
+
 
 def test_bulk_update_locations_rejects_tenant_id_and_foreign_site(bulk_db):
     tenant_a, user_a = _tenant_user(bulk_db, "A")

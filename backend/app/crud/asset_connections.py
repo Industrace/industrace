@@ -16,14 +16,29 @@ def create_asset_connection(
     # Retrieve interfaces
     local_iface = (
         db.query(AssetInterface)
-        .filter(AssetInterface.id == connection_in.local_interface_id)
+        .filter(
+            AssetInterface.id == connection_in.local_interface_id,
+            AssetInterface.tenant_id == tenant_id,
+        )
         .first()
     )
     remote_iface = (
         db.query(AssetInterface)
-        .filter(AssetInterface.id == connection_in.remote_interface_id)
+        .filter(
+            AssetInterface.id == connection_in.remote_interface_id,
+            AssetInterface.tenant_id == tenant_id,
+        )
         .first()
     )
+    if not local_iface or not remote_iface:
+        from app.errors.exceptions import ErrorCodeException
+        from app.errors.error_codes import ErrorCode
+
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="interface_id does not belong to this tenant",
+        )
     # Set parent/child asset if not present
     if local_iface and not connection_in.parent_asset_id:
         connection_in.parent_asset_id = local_iface.asset_id

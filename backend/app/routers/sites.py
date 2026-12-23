@@ -21,6 +21,7 @@ from app.schemas import Site as SiteSchema, SiteCreate, SiteUpdate
 from app.services.auth import get_current_user
 from app.services.rbac import require_section_access
 from app.schemas.contact import Contact as ContactSchema
+from app.services.tenant_fk import validate_site_foreign_keys
 from app.crud import sites as crud_sites
 
 router = APIRouter(
@@ -38,6 +39,7 @@ def create_site(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    validate_site_foreign_keys(db, current_user.tenant_id, site.model_dump())
     db_site = Site(tenant_id=current_user.tenant_id, **site.model_dump())
     db.add(db_site)
     db.commit()
@@ -312,6 +314,9 @@ def update_site(
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.SITE_NOT_FOUND)
 
     site_data = site.model_dump(exclude_unset=True)  # aggiorna solo campi forniti
+    validate_site_foreign_keys(
+        db, current_user.tenant_id, site_data, site_id=db_site.id
+    )
     for key, value in site_data.items():
         setattr(db_site, key, value)
 
