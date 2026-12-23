@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -11,6 +12,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
 from app.database import engine
+
+logger = logging.getLogger(__name__)
 
 APP_RELEASE_VERSION = "2.1.1"
 
@@ -24,18 +27,20 @@ def check_database() -> dict[str, Any]:
         latency_ms = round((time.perf_counter() - started) * 1000, 2)
         return {"status": "ok", "latency_ms": latency_ms}
     except SQLAlchemyError as exc:
-        return {"status": "error", "detail": str(exc)}
+        logger.warning("Database health check failed: %s", exc)
+        return {"status": "error"}
 
 
 def check_redis() -> dict[str, Any]:
     """Verify Redis connectivity used for SSO OAuth state storage."""
     if not settings.REDIS_ENABLED:
-        return {"status": "disabled", "detail": "REDIS_ENABLED is false"}
+        return {"status": "disabled"}
 
     try:
         from redis import Redis
     except ImportError:
-        return {"status": "unavailable", "detail": "redis package not installed"}
+        logger.warning("Redis health check skipped: redis package not installed")
+        return {"status": "unavailable"}
 
     started = time.perf_counter()
     try:
@@ -51,21 +56,16 @@ def check_redis() -> dict[str, Any]:
         return {
             "status": "ok",
             "latency_ms": latency_ms,
-            "purpose": "sso_oauth_state",
         }
     except Exception as exc:
-        return {"status": "unavailable", "detail": str(exc)}
+        logger.warning("Redis health check failed: %s", exc)
+        return {"status": "unavailable"}
 
 
 def build_health_payload() -> tuple[dict[str, Any], int]:
-    """Build the /health response body and HTTP status code."""
+    """Build the public /health response body and HTTP status code."""
     database = check_database()
     redis = check_redis()
-
-    checks = {
-        "database": database,
-        "redis": redis,
-    }
 
     if database["status"] == "error":
         overall_status = "unhealthy"
@@ -80,8 +80,5 @@ def build_health_payload() -> tuple[dict[str, Any], int]:
     payload = {
         "status": overall_status,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "version": APP_RELEASE_VERSION,
-        "environment": settings.ENVIRONMENT,
-        "checks": checks,
     }
     return payload, status_code

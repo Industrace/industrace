@@ -7,6 +7,7 @@ from sqlalchemy import and_
 
 from app.models import NotificationQueue, NotificationLog, TenantSMTPConfig
 from app.services.email_service import EmailConfig, EmailProvider, send_email
+from app.services.smtp_secrets import decrypt_smtp_secret
 import logging
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ class EmailQueueProcessor:
             smtp_host=smtp_config.host,
             smtp_port=smtp_config.port,
             smtp_username=smtp_config.username,
-            smtp_password=smtp_config.password,
+            smtp_password=decrypt_smtp_secret(smtp_config.password),
             smtp_use_tls=smtp_config.use_tls,
             from_email=smtp_config.from_email
         )

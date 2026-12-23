@@ -743,6 +743,7 @@ def test_notification(
     # Send test email
     from app.models import TenantSMTPConfig
     from app.services.email_service import EmailConfig, EmailProvider, send_email
+    from app.services.smtp_secrets import decrypt_smtp_secret
     
     smtp_config = (
         db.query(TenantSMTPConfig)
@@ -762,7 +763,7 @@ def test_notification(
         smtp_host=smtp_config.host,
         smtp_port=smtp_config.port,
         smtp_username=smtp_config.username,
-        smtp_password=smtp_config.password,
+        smtp_password=decrypt_smtp_secret(smtp_config.password),
         smtp_use_tls=smtp_config.use_tls,
         from_email=smtp_config.from_email
     )

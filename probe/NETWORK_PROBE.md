@@ -270,7 +270,7 @@ See [API.md](../docs/API.md) for general REST conventions.
 
 | Topic | Implementation |
 |-------|----------------|
-| Authentication | `X-API-Key` header on probe endpoints; query `api_key` deprecated |
+| Authentication | `X-API-Key` header on probe endpoints |
 | Transport | TLS/HTTPS; `ssl_verify` on client; no application-layer payload encryption |
 | API key storage | Generated with `secrets.token_urlsafe(32)`; shown once at creation |
 | Rate limiting | Per-key limits on heartbeat, data, configuration (`rate_limiter.py`) |

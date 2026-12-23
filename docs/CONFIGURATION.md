@@ -77,6 +77,7 @@ DB_POOL_TIMEOUT=30
 ```bash
 # JWT Configuration
 SECRET_KEY=your-very-secure-secret-key-here
+# Outside ENVIRONMENT=development/local/test the API refuses empty or default SECRET_KEY values.
 JWT_ISSUER=industrace-api
 JWT_AUDIENCE=industrace-client
 ACCESS_TOKEN_EXPIRE_MINUTES=30

@@ -17,6 +17,7 @@ python-multipart==0.0.6
 bleach==6.1.0
 cryptography==41.0.7  # For SSO client secret encryption
 pyotp>=2.9.0  # TOTP MFA
+defusedxml==0.7.1  # Safe XML parsing for untrusted feeds
 
 # Data Processing
 pandas==2.1.4

@@ -1,4 +1,5 @@
 # backend/services/api_auth.py
+import hmac
 import secrets
 import hashlib
 import json
@@ -26,7 +27,12 @@ def hash_api_key(key: str) -> str:
 
 def verify_api_key(key: str, key_hash: str) -> bool:
     """Verifica che l'API Key corrisponda all'hash salvato"""
-    return hash_api_key(key) == key_hash
+    if not key or not key_hash:
+        return False
+    computed = hash_api_key(key)
+    if len(computed) != len(key_hash):
+        return False
+    return hmac.compare_digest(computed, key_hash)
 
 
 async def get_api_key_user(

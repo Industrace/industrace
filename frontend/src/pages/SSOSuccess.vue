@@ -36,6 +36,21 @@ const error = ref(null)
 
 onMounted(async () => {
   try {
+    const query = new URLSearchParams(window.location.search || '')
+    if (query.get('mfa') === 'verify') {
+      sessionStorage.setItem('mfa_cookie_handoff', '1')
+      window.history.replaceState(null, '', window.location.pathname)
+      router.replace('/mfa/verify')
+      return
+    }
+    if (query.get('mfa') === 'setup') {
+      sessionStorage.setItem('mfa_setup_cookie_handoff', '1')
+      window.history.replaceState(null, '', window.location.pathname)
+      router.replace('/mfa/setup')
+      return
+    }
+
+    // Legacy fragment handoff kept only so an in-flight login still completes.
     const hash = new URLSearchParams((window.location.hash || '').replace(/^#/, ''))
     if (hash.get('mfa_required') === '1' && hash.get('mfa_token')) {
       sessionStorage.setItem('mfa_token', hash.get('mfa_token'))

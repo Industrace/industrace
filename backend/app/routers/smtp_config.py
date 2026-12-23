@@ -11,6 +11,12 @@ from app.schemas.tenant_smtp_config import (
 from app.services.auth import get_current_user
 from app.services.rbac import require_section_access
 from app.services.email_service import EmailConfig, EmailProvider, send_email
+from app.services.smtp_secrets import (
+    SMTP_SECRET_MASK,
+    decrypt_smtp_credentials,
+    decrypt_smtp_secret,
+    prepare_smtp_secret_updates,
+)
 from app.services.outbound_hosts import (
     UnsafeOutboundHostError,
     validate_outbound_service_host,
@@ -33,7 +39,7 @@ router = APIRouter(
 def _sanitize_smtp_config(config: TenantSMTPConfig) -> TenantSMTPConfigRead:
     payload = TenantSMTPConfigRead.model_validate(config).model_dump()
     if payload.get("password"):
-        payload["password"] = "********"
+        payload["password"] = SMTP_SECRET_MASK
     return TenantSMTPConfigRead(**payload)
 
 
@@ -66,7 +72,7 @@ def set_smtp_config(
             .first()
         )
         
-        config_data = config_in.model_dump(exclude_unset=True)
+        config_data = prepare_smtp_secret_updates(config_in.model_dump(exclude_unset=True))
         if config_data.get("host"):
             try:
                 config_data["host"] = validate_outbound_service_host(config_data["host"])
@@ -140,15 +146,15 @@ def test_smtp_config(
         source_port = persisted.port
         email_config = EmailConfig(
             provider=EmailProvider(persisted.provider or "smtp"),
-            api_key=persisted.api_key,
+            api_key=decrypt_smtp_secret(persisted.api_key),
             domain=persisted.domain,
             region=persisted.region,
             from_email=persisted.from_email,
-            credentials=persisted.credentials,
+            credentials=decrypt_smtp_credentials(persisted.credentials),
             smtp_host=persisted.host,
             smtp_port=persisted.port,
             smtp_username=persisted.username,
-            smtp_password=persisted.password,
+            smtp_password=decrypt_smtp_secret(persisted.password),
             smtp_use_tls=persisted.use_tls,
         )
     elif host:

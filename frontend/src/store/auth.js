@@ -118,6 +118,8 @@ async function logout() {
   mfaPending.value = false
   sessionStorage.removeItem('mfa_token')
   sessionStorage.removeItem('mfa_setup_token')
+  sessionStorage.removeItem('mfa_cookie_handoff')
+  sessionStorage.removeItem('mfa_setup_cookie_handoff')
   stopTokenRefresh()
   
   router.push('/login')

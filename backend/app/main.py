@@ -780,7 +780,7 @@ async def login(
 
 
 class MfaLoginBody(BaseModel):
-    mfa_token: str
+    mfa_token: Optional[str] = None
     code: str
 
 
@@ -789,6 +789,7 @@ async def login_mfa(
     body: MfaLoginBody,
     db: Session = Depends(get_db),
     request: Request = None,
+    mfa_pending_cookie: Optional[str] = Cookie(None),
 ):
     """Complete login after TOTP or backup-code verification."""
     if not check_rate_limit_strict(request, settings.RATE_LIMIT_STRICT):
@@ -803,7 +804,12 @@ async def login_mfa(
             detail="Troppi tentativi. Riprova più tardi.",
         )
 
-    payload = decode_typed_token(body.mfa_token, "mfa_pending")
+    from app.services.mfa_cookies import first_token
+
+    mfa_token = first_token(body.mfa_token, mfa_pending_cookie)
+    if not mfa_token:
+        raise ErrorCodeException(status_code=401, error_code=ErrorCode.INVALID_TOKEN)
+    payload = decode_typed_token(mfa_token, "mfa_pending")
     try:
         user_uuid = UUID(str(payload.get("sub")))
     except (TypeError, ValueError):
@@ -904,6 +910,9 @@ async def login_mfa(
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
     )
+    from app.services.mfa_cookies import clear_mfa_cookies
+
+    clear_mfa_cookies(response)
     return response
 
 
@@ -991,6 +1000,9 @@ async def logout(
         samesite=settings.SAME_SITE_COOKIES,
         httponly=True
     )
+    from app.services.mfa_cookies import clear_mfa_cookies
+
+    clear_mfa_cookies(response)
     
     # Try to get current user for audit log, but don't fail if token is invalid
     current_user = None

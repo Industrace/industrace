@@ -30,6 +30,7 @@ from app.errors.error_codes import ErrorCode
 from app.services.sso_auth import SSOAuthService
 from app.services.azure_ad_service import AzureADService
 from app.services.mfa import evaluate_login_mfa_gate
+from app.services.mfa_cookies import set_mfa_pending_cookie, set_mfa_setup_cookie
 from app.services.url_safety import UnsafeURLError, validate_sso_config_urls
 from app.config import settings
 from app.services.audit_log import create_audit_log, resolve_audit_language
@@ -448,24 +449,17 @@ async def sso_callback(
             )
             raise ValueError(locked_msg)
         if mfa_gate["action"] == "setup":
-            from urllib.parse import urlencode
-            fragment = urlencode(
-                {
-                    "mfa_setup_required": "1",
-                    "mfa_setup_token": mfa_gate["mfa_setup_token"],
-                }
+            response = RedirectResponse(
+                url=f"{frontend_url}/auth/sso/success?mfa=setup"
             )
-            return RedirectResponse(
-                url=f"{frontend_url}/auth/sso/success#{fragment}"
-            )
+            set_mfa_setup_cookie(response, mfa_gate["mfa_setup_token"])
+            return response
         if mfa_gate["action"] == "verify":
-            from urllib.parse import urlencode
-            fragment = urlencode(
-                {"mfa_required": "1", "mfa_token": mfa_gate["mfa_token"]}
+            response = RedirectResponse(
+                url=f"{frontend_url}/auth/sso/success?mfa=verify"
             )
-            return RedirectResponse(
-                url=f"{frontend_url}/auth/sso/success#{fragment}"
-            )
+            set_mfa_pending_cookie(response, mfa_gate["mfa_token"])
+            return response
         
         # Create JWT token
         logger.info(f"Creating JWT token for user {user.id}")

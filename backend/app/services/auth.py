@@ -221,6 +221,7 @@ async def get_current_user_or_mfa_setup(
     request: Request,
     authorization: str = Header(None),
     access_token_cookie: str = Cookie(None),
+    mfa_setup_cookie: str = Cookie(None),
     db: Session = Depends(get_db),
 ):
     """
@@ -234,6 +235,8 @@ async def get_current_user_or_mfa_setup(
             token = param
     if token is None and access_token_cookie:
         token = access_token_cookie
+    if token is None and mfa_setup_cookie:
+        token = mfa_setup_cookie
     if token is None:
         log_unauthorized_access(request, reason="NO_TOKEN")
         raise ErrorCodeException(

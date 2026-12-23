@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -22,6 +22,7 @@ from app.schemas.mfa import (
     MfaPolicyUpdate,
     AdminMfaStatusResponse,
 )
+from app.services.smtp_secrets import decrypt_smtp_credentials, decrypt_smtp_secret
 from app.services.auth import (
     get_current_user,
     get_current_user_or_mfa_setup,
@@ -75,12 +76,6 @@ def mfa_setup(
 ):
     if current_user.totp_enabled:
         raise ErrorCodeException(status_code=400, error_code=ErrorCode.MFA_ALREADY_ENABLED)
-    if not mfa_service.is_local_password_user(current_user):
-        raise ErrorCodeException(
-            status_code=400,
-            error_code=ErrorCode.ACCESS_DENIED,
-            detail="MFA enrollment is only available for local password users.",
-        )
 
     secret = mfa_service.generate_totp_secret()
     current_user.totp_secret_encrypted = mfa_service.encrypt_totp_secret(secret)
@@ -99,6 +94,7 @@ def mfa_setup(
 def mfa_verify_setup(
     body: MfaVerifySetupRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user_or_mfa_setup),
 ):
@@ -156,6 +152,9 @@ def mfa_verify_setup(
         commit=True,
         language=resolve_audit_language(current_user, request),
     )
+    from app.services.mfa_cookies import clear_mfa_cookies
+
+    clear_mfa_cookies(response)
     return BackupCodesResponse(backup_codes=codes)
 
 
@@ -384,15 +383,15 @@ def _notify_mfa_reset(db: Session, target: User) -> None:
             return
         config = EmailConfig(
             provider=EmailProvider(smtp.provider or "smtp"),
-            api_key=smtp.api_key,
+            api_key=decrypt_smtp_secret(smtp.api_key),
             domain=smtp.domain,
             region=smtp.region,
             from_email=smtp.from_email,
-            credentials=smtp.credentials,
+            credentials=decrypt_smtp_credentials(smtp.credentials),
             smtp_host=smtp.host,
             smtp_port=smtp.port,
             smtp_username=smtp.username,
-            smtp_password=smtp.password,
+            smtp_password=decrypt_smtp_secret(smtp.password),
             smtp_use_tls=bool(smtp.use_tls),
         )
         send_email(

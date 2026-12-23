@@ -69,6 +69,27 @@ def test_sso_mfa_gate_allows_when_totp_disabled():
     assert gate["action"] == "allow"
 
 
+def test_sso_mfa_gate_requires_setup_for_sso_user_past_grace():
+    user = SimpleNamespace(
+        id=uuid.uuid4(),
+        tenant_id=uuid.uuid4(),
+        totp_enabled=False,
+        mfa_locked_until=None,
+        password_hash=None,
+        role=SimpleNamespace(name="admin"),
+    )
+    tenant = SimpleNamespace(
+        settings={
+            "mfa_policy": "required_all",
+            "mfa_enrollment_deadline_days": 0,
+            "mfa_policy_enforced_at": datetime.utcnow().isoformat(),
+        }
+    )
+    gate = evaluate_login_mfa_gate(user, tenant)
+    assert gate["action"] == "setup"
+    assert gate["mfa_setup_token"]
+
+
 def test_sso_url_safety_rejects_private_and_non_allowlisted_hosts():
     with pytest.raises(UnsafeURLError):
         validate_sso_url("http://login.microsoftonline.com/common", provider="azure_ad")

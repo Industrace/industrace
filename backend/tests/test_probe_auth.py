@@ -5,15 +5,17 @@ from fastapi import HTTPException
 from app.services.probe_auth import resolve_probe_api_key
 
 
-def test_resolve_probe_api_key_prefers_header():
-    assert resolve_probe_api_key("header-key", "query-key") == "header-key"
+def test_resolve_probe_api_key_accepts_header():
+    assert resolve_probe_api_key("header-key") == "header-key"
 
 
-def test_resolve_probe_api_key_falls_back_to_query():
-    assert resolve_probe_api_key(None, "query-key") == "query-key"
-
-
-def test_resolve_probe_api_key_missing_raises():
+def test_resolve_probe_api_key_rejects_missing_header():
     with pytest.raises(HTTPException) as exc:
-        resolve_probe_api_key(None, None)
+        resolve_probe_api_key(None)
+    assert exc.value.status_code == 401
+
+
+def test_resolve_probe_api_key_rejects_blank_header():
+    with pytest.raises(HTTPException) as exc:
+        resolve_probe_api_key("   ")
     assert exc.value.status_code == 401

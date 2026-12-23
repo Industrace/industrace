@@ -194,16 +194,6 @@ def check_mfa_policy(user: User, tenant: Tenant) -> MfaEnforcement:
     policy, deadline_days, enforced_at = get_tenant_mfa_settings(tenant)
     can_self_disable = policy == MfaPolicy.OPTIONAL
 
-    if not is_local_password_user(user):
-        return MfaEnforcement(
-            policy=policy,
-            deadline_days=deadline_days,
-            enforced_at=enforced_at,
-            requires_enrollment=False,
-            past_grace=False,
-            can_self_disable=can_self_disable,
-        )
-
     if user.totp_enabled:
         return MfaEnforcement(
             policy=policy,
