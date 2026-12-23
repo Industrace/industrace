@@ -10,14 +10,19 @@ import uuid
 import secrets
 import base64
 import hashlib
-import httpx
-import json
-from urllib.parse import urlencode, parse_qs
+import asyncio
+from urllib.parse import urlencode, urljoin
 
 from app.models import User, TenantSSOConfig, Tenant, Role
 from app.crud import users as crud_users
 from app.services.sso_encryption import encrypt_secret, decrypt_secret
 from app.services.auth import create_access_token
+from app.services.url_safety import (
+    UnsafeURLError,
+    safe_get,
+    safe_post,
+    validate_sso_url,
+)
 from app.config import settings
 from datetime import timedelta
 import logging
@@ -62,12 +67,31 @@ class SSOAuthService:
         return "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration"
     
     @staticmethod
-    async def fetch_oidc_discovery(url: str) -> Dict[str, Any]:
+    def _validate_fetch_url(url: str, provider: Optional[str] = None) -> str:
+        try:
+            return validate_sso_url(url, provider=provider)
+        except UnsafeURLError as exc:
+            raise ValueError(f"SSO URL is not allowed: {exc}") from exc
+
+    @staticmethod
+    async def fetch_oidc_discovery(url: str, provider: Optional[str] = None) -> Dict[str, Any]:
         """Fetch OIDC discovery document"""
-        async with httpx.AsyncClient() as client:
-            response = await client.get(url, timeout=10.0)
-            response.raise_for_status()
-            return response.json()
+        SSOAuthService._validate_fetch_url(url, provider)
+        response = await asyncio.to_thread(
+            safe_get,
+            url,
+            timeout=10,
+            allow_http=False,
+            validate=lambda candidate: validate_sso_url(candidate, provider=provider),
+        )
+        if response.status_code >= 400:
+            raise ValueError(f"Failed to fetch OIDC discovery: {response.status_code}")
+        return response.json()
+
+    @staticmethod
+    def _assert_user_can_authenticate(user: User) -> None:
+        if user.deleted_at is not None or not user.is_active:
+            raise ValueError("User account is disabled")
     
     @staticmethod
     def get_authorization_url(
@@ -213,29 +237,124 @@ class SSOAuthService:
             data["code_verifier"] = code_verifier
         
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    token_url,
-                    data=data,
-                    headers={"Content-Type": "application/x-www-form-urlencoded"},
-                    timeout=10.0
-                )
-                response.raise_for_status()
-                token_data = response.json()
-                logger.info(f"Successfully exchanged code for token for provider {config.provider_type}")
-                return token_data
-        except httpx.HTTPStatusError as e:
-            error_detail = e.response.text if e.response else str(e)
-            logger.error(f"HTTP error exchanging code for token: {e.response.status_code} - {error_detail}")
-            raise ValueError(f"Failed to exchange code for token: {e.response.status_code} - {error_detail}")
-        except httpx.RequestError as e:
+            SSOAuthService._validate_fetch_url(token_url, config.provider_type)
+            response = await asyncio.to_thread(
+                safe_post,
+                token_url,
+                data=data,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=10,
+                allow_http=False,
+                validate=lambda candidate: validate_sso_url(
+                    candidate, provider=config.provider_type
+                ),
+            )
+            if response.status_code >= 400:
+                error_detail = response.text
+                logger.error(f"HTTP error exchanging code for token: {response.status_code} - {error_detail}")
+                raise ValueError(f"Failed to exchange code for token: {response.status_code} - {error_detail}")
+            token_data = response.json()
+            logger.info(f"Successfully exchanged code for token for provider {config.provider_type}")
+            return token_data
+        except UnsafeURLError as e:
+            logger.error(f"Blocked unsafe token URL: {e}")
+            raise ValueError(f"SSO URL is not allowed: {e}")
+        except ValueError:
+            raise
+        except Exception as e:
             logger.error(f"Request error exchanging code for token: {e}")
             raise ValueError(f"Network error during token exchange: {str(e)}")
     
     @staticmethod
+    async def _oidc_metadata(config: TenantSSOConfig) -> Dict[str, Any]:
+        if config.provider_type == "azure_ad":
+            discovery_url = SSOAuthService.get_azure_ad_discovery_url(
+                config.tenant_domain or "common"
+            )
+        elif config.provider_type == "google":
+            discovery_url = "https://accounts.google.com/.well-known/openid-configuration"
+        elif config.authority_url:
+            discovery_url = urljoin(
+                config.authority_url.rstrip("/") + "/",
+                ".well-known/openid-configuration",
+            )
+        else:
+            return {}
+        return await SSOAuthService.fetch_oidc_discovery(
+            discovery_url, provider=config.provider_type
+        )
+
+    @staticmethod
+    async def _verified_oidc_claims(
+        config: TenantSSOConfig,
+        token: str,
+    ) -> Dict[str, Any]:
+        """Verify an OIDC JWT with JWKS. Never accepts unsigned tokens."""
+        from jose import jwt as jose_jwt
+        from jose.exceptions import JWKError, JWTError
+
+        metadata = await SSOAuthService._oidc_metadata(config)
+        jwks_uri = config.jwks_uri or metadata.get("jwks_uri")
+        issuer = metadata.get("issuer")
+        if not jwks_uri:
+            raise ValueError("JWKS URI is required to verify OIDC tokens")
+        if not issuer:
+            raise ValueError("OIDC issuer is required to verify tokens")
+
+        SSOAuthService._validate_fetch_url(jwks_uri, config.provider_type)
+        jwks_response = await asyncio.to_thread(
+            safe_get,
+            jwks_uri,
+            timeout=10,
+            allow_http=False,
+            validate=lambda candidate: validate_sso_url(
+                candidate, provider=config.provider_type
+            ),
+        )
+        if jwks_response.status_code >= 400:
+            raise ValueError("Failed to fetch JWKS")
+        jwks = jwks_response.json()
+
+        try:
+            header = jose_jwt.get_unverified_header(token)
+        except JWTError as exc:
+            raise ValueError("OIDC token is not a valid JWT") from exc
+        alg = header.get("alg")
+        if not alg or alg.lower() == "none" or alg.upper().startswith("HS"):
+            raise ValueError("OIDC token algorithm is not allowed")
+        kid = header.get("kid")
+        keys = jwks.get("keys") or []
+        key = None
+        if kid:
+            key = next((item for item in keys if item.get("kid") == kid), None)
+        elif len(keys) == 1:
+            key = keys[0]
+        if key is None:
+            raise ValueError("OIDC signing key not found")
+
+        try:
+            return jose_jwt.decode(
+                token,
+                key,
+                algorithms=[alg],
+                audience=config.client_id,
+                issuer=issuer,
+                options={
+                    "verify_signature": True,
+                    "verify_aud": True,
+                    "verify_iss": True,
+                    "verify_exp": True,
+                },
+            )
+        except (JWTError, JWKError) as exc:
+            logger.error(f"OIDC token verification failed: {exc}")
+            raise ValueError("OIDC token signature verification failed") from exc
+
+    @staticmethod
     async def get_user_info(
         config: TenantSSOConfig,
-        access_token: str
+        access_token: str,
+        token_response: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Get user information from identity provider.
@@ -259,32 +378,38 @@ class SSOAuthService:
                 logger.error(f"UserInfo endpoint not configured for Okta provider")
                 raise ValueError("Okta requires userinfo_endpoint or tenant_domain")
             headers = {"Authorization": f"Bearer {access_token}"}
-        elif config.userinfo_endpoint:
+        elif getattr(config, "userinfo_endpoint", None):
             userinfo_url = config.userinfo_endpoint
             headers = {"Authorization": f"Bearer {access_token}"}
         else:
-            # Try to decode JWT token for user info
-            try:
-                import jwt
-                decoded = jwt.decode(access_token, options={"verify_signature": False})
-                logger.info("Successfully decoded user info from JWT token")
-                return decoded
-            except Exception as e:
-                logger.error(f"Failed to decode JWT token: {e}")
-                raise ValueError(f"UserInfo endpoint not configured for {config.provider_type} and JWT decode failed")
+            id_token = (token_response or {}).get("id_token") or access_token
+            return await SSOAuthService._verified_oidc_claims(config, id_token)
         
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(userinfo_url, headers=headers, timeout=10.0)
-                response.raise_for_status()
-                user_info = response.json()
-                logger.info(f"Successfully retrieved user info for provider {config.provider_type}")
-                return user_info
-        except httpx.HTTPStatusError as e:
-            error_detail = e.response.text if e.response else str(e)
-            logger.error(f"HTTP error getting user info: {e.response.status_code} - {error_detail}")
-            raise ValueError(f"Failed to get user info: {e.response.status_code} - {error_detail}")
-        except httpx.RequestError as e:
+            SSOAuthService._validate_fetch_url(userinfo_url, config.provider_type)
+            response = await asyncio.to_thread(
+                safe_get,
+                userinfo_url,
+                headers=headers,
+                timeout=10,
+                allow_http=False,
+                validate=lambda candidate: validate_sso_url(
+                    candidate, provider=config.provider_type
+                ),
+            )
+            if response.status_code >= 400:
+                error_detail = response.text
+                logger.error(f"HTTP error getting user info: {response.status_code} - {error_detail}")
+                raise ValueError(f"Failed to get user info: {response.status_code} - {error_detail}")
+            user_info = response.json()
+            logger.info(f"Successfully retrieved user info for provider {config.provider_type}")
+            return user_info
+        except UnsafeURLError as e:
+            logger.error(f"Blocked unsafe userinfo URL: {e}")
+            raise ValueError(f"SSO URL is not allowed: {e}")
+        except ValueError:
+            raise
+        except Exception as e:
             logger.error(f"Request error getting user info: {e}")
             raise ValueError(f"Network error getting user info: {str(e)}")
     
@@ -349,6 +474,7 @@ class SSOAuthService:
                 User.tenant_id == tenant_id
             ).first()
             if user:
+                SSOAuthService._assert_user_can_authenticate(user)
                 logger.info(f"Found existing user by external_id: {user.id} ({user.email})")
                 # Update last SSO login
                 user.last_sso_login = datetime.now()
@@ -367,6 +493,7 @@ class SSOAuthService:
         ).first()
         
         if user:
+            SSOAuthService._assert_user_can_authenticate(user)
             logger.info(f"Found existing user by email: {user.id} ({user.email}), linking to SSO")
             # Link existing user to SSO
             user.external_id = external_id

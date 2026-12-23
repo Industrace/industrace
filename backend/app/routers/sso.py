@@ -29,6 +29,8 @@ from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
 from app.services.sso_auth import SSOAuthService
 from app.services.azure_ad_service import AzureADService
+from app.services.mfa import evaluate_login_mfa_gate
+from app.services.url_safety import UnsafeURLError, validate_sso_config_urls
 from app.config import settings
 from app.services.audit_log import create_audit_log, resolve_audit_language
 from app.services.sso_state_store import consume_sso_state, store_sso_state
@@ -103,6 +105,25 @@ def create_sso_config(
         assert_role_assignment_allowed(db, current_user, sso_config.default_role_id)
 
     try:
+        validate_sso_config_urls(
+            sso_config.provider_type,
+            {
+                "tenant_domain": sso_config.tenant_domain,
+                "authority_url": sso_config.authority_url,
+                "authorization_endpoint": sso_config.authorization_endpoint,
+                "token_endpoint": sso_config.token_endpoint,
+                "userinfo_endpoint": sso_config.userinfo_endpoint,
+                "jwks_uri": sso_config.jwks_uri,
+            },
+        )
+    except UnsafeURLError as e:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=str(e),
+        )
+
+    try:
         db_sso_config = crud_sso.create_sso_config(
             db, sso_config, current_user.tenant_id, current_user.id
         )
@@ -127,6 +148,43 @@ def update_sso_config(
     update_fields = sso_config_update.model_dump(exclude_unset=True)
     if update_fields.get("default_role_id") is not None:
         assert_role_assignment_allowed(db, current_user, update_fields["default_role_id"])
+
+    existing = crud_sso.get_sso_config(db, current_user.tenant_id)
+    provider_type = update_fields.get("provider_type") or (
+        existing.provider_type if existing else None
+    )
+    try:
+        validate_sso_config_urls(
+            provider_type,
+            {
+                "tenant_domain": update_fields.get(
+                    "tenant_domain", existing.tenant_domain if existing else None
+                ),
+                "authority_url": update_fields.get(
+                    "authority_url", existing.authority_url if existing else None
+                ),
+                "authorization_endpoint": update_fields.get(
+                    "authorization_endpoint",
+                    existing.authorization_endpoint if existing else None,
+                ),
+                "token_endpoint": update_fields.get(
+                    "token_endpoint", existing.token_endpoint if existing else None
+                ),
+                "userinfo_endpoint": update_fields.get(
+                    "userinfo_endpoint",
+                    existing.userinfo_endpoint if existing else None,
+                ),
+                "jwks_uri": update_fields.get(
+                    "jwks_uri", existing.jwks_uri if existing else None
+                ),
+            },
+        )
+    except UnsafeURLError as e:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=str(e),
+        )
 
     try:
         db_sso_config = crud_sso.update_sso_config(
@@ -338,13 +396,48 @@ async def sso_callback(
         
         # Get user info
         logger.info("Retrieving user info from identity provider")
-        user_info = await SSOAuthService.get_user_info(sso_config, access_token)
+        user_info = await SSOAuthService.get_user_info(
+            sso_config, access_token, token_response=token_response
+        )
         
         # Find or create user
         logger.info("Finding or creating user")
         user = SSOAuthService.find_or_create_user(
             db, user_info, tenant_id, sso_config
         )
+
+        frontend_url = settings.SSO_REDIRECT_URI.replace("/auth/sso/callback", "")
+        tenant = user.tenant
+        if tenant is None:
+            tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).first()
+        mfa_gate = evaluate_login_mfa_gate(user, tenant)
+        if mfa_gate["action"] == "locked":
+            locked_until = mfa_gate.get("locked_until")
+            locked_msg = (
+                f"MFA locked until {locked_until.isoformat()}."
+                if locked_until
+                else "MFA is locked."
+            )
+            raise ValueError(locked_msg)
+        if mfa_gate["action"] == "setup":
+            from urllib.parse import urlencode
+            fragment = urlencode(
+                {
+                    "mfa_setup_required": "1",
+                    "mfa_setup_token": mfa_gate["mfa_setup_token"],
+                }
+            )
+            return RedirectResponse(
+                url=f"{frontend_url}/auth/sso/success#{fragment}"
+            )
+        if mfa_gate["action"] == "verify":
+            from urllib.parse import urlencode
+            fragment = urlencode(
+                {"mfa_required": "1", "mfa_token": mfa_gate["mfa_token"]}
+            )
+            return RedirectResponse(
+                url=f"{frontend_url}/auth/sso/success#{fragment}"
+            )
         
         # Create JWT token
         logger.info(f"Creating JWT token for user {user.id}")
@@ -367,7 +460,6 @@ async def sso_callback(
         
         logger.info(f"SSO login successful for user {user.id} ({user.email})")
         
-        frontend_url = settings.SSO_REDIRECT_URI.replace("/auth/sso/callback", "")
         redirect_url = f"{frontend_url}/auth/sso/success"
         
         response = RedirectResponse(url=redirect_url)
@@ -433,7 +525,9 @@ async def test_sso_connection(
                 error="No discovery URL available"
             )
         
-        discovery = await SSOAuthService.fetch_oidc_discovery(discovery_url)
+        discovery = await SSOAuthService.fetch_oidc_discovery(
+            discovery_url, provider=sso_config.provider_type
+        )
         
         # Update test status
         sso_config.last_test_at = datetime.now()
@@ -718,6 +812,21 @@ async def import_azure_ad_users(
                 if existing_user:
                     # Update existing user
                     logger.info(f"Updating existing user {existing_user.id} ({email})")
+                    try:
+                        assert_role_assignment_allowed(
+                            db,
+                            current_user,
+                            import_request.role_id,
+                            target_user=existing_user,
+                        )
+                    except ErrorCodeException as role_error:
+                        errors.append({
+                            "user_id": azure_user_id,
+                            "email": email,
+                            "error": role_error.message_detail or role_error.detail,
+                        })
+                        skipped += 1
+                        continue
                     existing_user.external_id = external_id
                     existing_user.sso_email = sso_email
                     existing_user.auth_provider = "azure_ad"

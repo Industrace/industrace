@@ -36,6 +36,20 @@ const error = ref(null)
 
 onMounted(async () => {
   try {
+    const hash = new URLSearchParams((window.location.hash || '').replace(/^#/, ''))
+    if (hash.get('mfa_required') === '1' && hash.get('mfa_token')) {
+      sessionStorage.setItem('mfa_token', hash.get('mfa_token'))
+      window.history.replaceState(null, '', window.location.pathname)
+      router.replace('/mfa/verify')
+      return
+    }
+    if (hash.get('mfa_setup_required') === '1' && hash.get('mfa_setup_token')) {
+      sessionStorage.setItem('mfa_setup_token', hash.get('mfa_setup_token'))
+      window.history.replaceState(null, '', window.location.pathname)
+      router.replace('/mfa/setup')
+      return
+    }
+
     // Session is established via httponly cookie from backend redirect.
     await api.refresh()
     authStore.isAuthenticated = true

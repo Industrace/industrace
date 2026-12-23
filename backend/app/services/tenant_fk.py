@@ -12,10 +12,13 @@ from app.models.asset import Asset
 from app.models.asset_interface import AssetInterface
 from app.models.asset_status import AssetStatus
 from app.models.asset_type import AssetType
+from app.models.conduit import Conduit
 from app.models.location import Location
 from app.models.manufacturer import Manufacturer
+from app.models.security_capability import SecurityCapability
 from app.models.security_zone import SecurityZone
 from app.models.site import Site
+from app.models.sr_assessment import SRAssessment
 
 
 def _invalid(detail: str) -> None:
@@ -190,6 +193,73 @@ def require_interface(
     if not interface:
         _invalid("interface_id does not belong to this tenant")
     return interface
+
+
+def require_conduit(
+    db: Session, tenant_id: uuid.UUID, conduit_id: Optional[uuid.UUID]
+) -> Optional[Conduit]:
+    if conduit_id is None:
+        return None
+    conduit = (
+        db.query(Conduit)
+        .filter(
+            Conduit.id == conduit_id,
+            Conduit.tenant_id == tenant_id,
+            Conduit.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not conduit:
+        _invalid("conduit_id does not belong to this tenant")
+    return conduit
+
+
+def require_capability(
+    db: Session, capability_id: Optional[uuid.UUID]
+) -> Optional[SecurityCapability]:
+    if capability_id is None:
+        return None
+    capability = (
+        db.query(SecurityCapability)
+        .filter(SecurityCapability.id == capability_id)
+        .first()
+    )
+    if not capability:
+        _invalid("capability_id is not available")
+    return capability
+
+
+def require_sr_assessment(
+    db: Session, tenant_id: uuid.UUID, sr_assessment_id: Optional[uuid.UUID]
+) -> Optional[SRAssessment]:
+    if sr_assessment_id is None:
+        return None
+    assessment = (
+        db.query(SRAssessment)
+        .filter(
+            SRAssessment.id == sr_assessment_id,
+            SRAssessment.tenant_id == tenant_id,
+        )
+        .first()
+    )
+    if not assessment:
+        _invalid("sr_assessment_id does not belong to this tenant")
+    return assessment
+
+
+def validate_evidence_foreign_keys(
+    db: Session, tenant_id: uuid.UUID, data: dict
+) -> None:
+    if "asset_id" in data:
+        require_asset(db, tenant_id, data.get("asset_id"))
+    if "zone_id" in data:
+        require_security_zone(db, tenant_id, data.get("zone_id"))
+    if "conduit_id" in data:
+        require_conduit(db, tenant_id, data.get("conduit_id"))
+    if "capability_id" in data:
+        require_capability(db, data.get("capability_id"))
+    if "sr_assessment_id" in data:
+        require_sr_assessment(db, tenant_id, data.get("sr_assessment_id"))
 
 
 def validate_asset_foreign_keys(

@@ -36,6 +36,17 @@ router = APIRouter(
 )
 
 
+def _visible_vulnerability_for_link(db: Session, vulnerability, tenant_id):
+    """Return a catalog row the caller may see, preferring the tenant overlay."""
+    if vulnerability is None:
+        return None
+    owner = vulnerability.contributed_by_tenant_id
+    if owner is not None and owner != tenant_id:
+        return None
+    preferred = crud_vulns.prefer_tenant_overlay(db, vulnerability, tenant_id)
+    return crud_vulns.get_visible_vulnerability(db, preferred.id, tenant_id)
+
+
 # Feed Sources - DEVE essere PRIMA di /{vulnerability_id} per evitare conflitti di routing
 @router.get("/feeds", response_model=List[VulnerabilityFeedSourceRead])
 def list_vulnerability_feeds(
@@ -350,7 +361,19 @@ def get_vulnerability(
             error_code=ErrorCode.ASSET_NOT_FOUND,
             detail="Vulnerability not found"
         )
-    return vulnerability
+    vulnerability = crud_vulns.prefer_tenant_overlay(
+        db, vulnerability, current_user.tenant_id
+    )
+    visible = crud_vulns.get_visible_vulnerability(
+        db, vulnerability.id, current_user.tenant_id
+    )
+    if not visible:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+            detail="Vulnerability not found"
+        )
+    return visible
 
 
 @router.post("", response_model=VulnerabilityRead, status_code=201)
@@ -394,8 +417,11 @@ def get_asset_vulnerabilities(
     for av in asset_vulns:
         # Convert vulnerability to dict if it's a SQLAlchemy object
         vulnerability_dict = None
-        if av.vulnerability:
-            vulnerability_dict = VulnerabilityRead.model_validate(av.vulnerability).model_dump()
+        visible_vuln = _visible_vulnerability_for_link(
+            db, av.vulnerability, current_user.tenant_id
+        )
+        if visible_vuln:
+            vulnerability_dict = VulnerabilityRead.model_validate(visible_vuln).model_dump()
         
         av_dict = {
             'id': av.id,
@@ -433,6 +459,27 @@ def get_vulnerability_affected_assets(
 ):
     """Get all assets affected by a vulnerability"""
     from sqlalchemy.orm import joinedload
+
+    vulnerability = crud_vulns.get_vulnerability(
+        db, vulnerability_id, current_user.tenant_id
+    )
+    if not vulnerability:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+            detail="Vulnerability not found",
+        )
+    vulnerability = crud_vulns.prefer_tenant_overlay(
+        db, vulnerability, current_user.tenant_id
+    )
+    if not crud_vulns.get_visible_vulnerability(
+        db, vulnerability.id, current_user.tenant_id
+    ):
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+            detail="Vulnerability not found",
+        )
     
     asset_vulns = (
         db.query(AssetVulnerability)
@@ -525,8 +572,11 @@ def create_asset_vulnerability(
         )
 
     vulnerability_dict = None
-    if created.vulnerability:
-        vulnerability_dict = VulnerabilityRead.model_validate(created.vulnerability).model_dump()
+    visible_vuln = _visible_vulnerability_for_link(
+        db, created.vulnerability, current_user.tenant_id
+    )
+    if visible_vuln:
+        vulnerability_dict = VulnerabilityRead.model_validate(visible_vuln).model_dump()
     return {
         "id": created.id,
         "tenant_id": created.tenant_id,

@@ -285,6 +285,27 @@ def assert_role_assignment_allowed(
             detail="Cannot assign a role with higher privileges than the caller",
         )
 
+    if target_user is not None:
+        if target_user.tenant_id != caller.tenant_id:
+            raise ErrorCodeException(
+                status_code=404,
+                error_code=ErrorCode.USER_NOT_FOUND,
+                detail="User not found",
+            )
+        target_role = getattr(target_user, "role", None)
+        if target_role is None and target_user.role_id:
+            target_role = (
+                db.query(Role)
+                .filter(Role.id == target_user.role_id, Role.tenant_id == caller.tenant_id)
+                .first()
+            )
+        if target_role is not None and role_exceeds_caller_permissions(caller, target_role):
+            raise ErrorCodeException(
+                status_code=403,
+                error_code=ErrorCode.ACCESS_DENIED,
+                detail="Cannot change a user whose current role is above the caller",
+            )
+
     if target_user is not None and target_user.id == caller.id:
         if target_user.role_id != role_id and get_user_permission_level(caller, "users") < 3:
             raise ErrorCodeException(

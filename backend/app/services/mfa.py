@@ -239,6 +239,36 @@ def is_mfa_locked(user: User) -> bool:
     return bool(user.mfa_locked_until and user.mfa_locked_until > datetime.utcnow())
 
 
+def evaluate_login_mfa_gate(user: User, tenant: Optional[Tenant]) -> dict:
+    """Same MFA gate used by local login, before an access token is issued.
+
+    Returns a dict with ``action``:
+    - ``allow``: issue the access token
+    - ``setup``: enrollment required; includes ``mfa_setup_token``
+    - ``verify``: TOTP required; includes ``mfa_token``
+    - ``locked``: MFA is locked
+    """
+    from app.services.auth import create_mfa_pending_token, create_mfa_setup_token
+
+    if tenant:
+        enforcement = check_mfa_policy(user, tenant)
+        if enforcement.requires_enrollment and not user.totp_enabled and enforcement.past_grace:
+            return {
+                "action": "setup",
+                "mfa_setup_token": create_mfa_setup_token(str(user.id), str(user.tenant_id)),
+            }
+
+    if user.totp_enabled:
+        if is_mfa_locked(user):
+            return {"action": "locked", "locked_until": user.mfa_locked_until}
+        return {
+            "action": "verify",
+            "mfa_token": create_mfa_pending_token(str(user.id), str(user.tenant_id)),
+        }
+
+    return {"action": "allow"}
+
+
 def register_mfa_failure(user: User) -> None:
     user.failed_mfa_attempts = (user.failed_mfa_attempts or 0) + 1
     if user.failed_mfa_attempts >= settings.MFA_MAX_ATTEMPTS:

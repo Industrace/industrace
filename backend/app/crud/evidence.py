@@ -3,10 +3,12 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 from uuid import UUID
 from app.models.evidence import Evidence
+from app.services.tenant_fk import validate_evidence_foreign_keys
 
 
 def create_evidence(db: Session, evidence_data: dict, tenant_id: UUID, created_by: Optional[UUID] = None) -> Evidence:
     """Crea una nuova Evidence"""
+    validate_evidence_foreign_keys(db, tenant_id, evidence_data)
     evidence = Evidence(
         **evidence_data,
         tenant_id=tenant_id,
@@ -60,6 +62,8 @@ def update_evidence(db: Session, evidence_id: UUID, tenant_id: UUID, update_data
     evidence = get_evidence(db, evidence_id, tenant_id)
     if not evidence:
         return None
+
+    validate_evidence_foreign_keys(db, tenant_id, update_data)
     
     for key, value in update_data.items():
         if value is not None or key in ['raw_data']:  # Allow setting raw_data to None

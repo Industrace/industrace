@@ -133,3 +133,34 @@ def test_admin_list_users_keeps_nested_role_permissions(users_db):
     assert listed.status_code == 200, listed.text
     admin_row = next(row for row in listed.json() if row["id"] == str(admin_user.id))
     assert admin_row["role"]["permissions"]["users"] == admin_role.permissions["users"]
+
+
+def test_editor_create_and_update_user_hide_nested_role_permissions(users_db):
+    admin_user, editor_user, admin_role = _tenant_with_roles(users_db)
+    # Give editor users write so POST/PUT are allowed, but keep users < 3 for redaction.
+    editor_user.role.permissions = dict(editor_user.role.permissions)
+    editor_user.role.permissions["users"] = 2
+    users_db.commit()
+    users_db.refresh(editor_user)
+    client = _client(users_db, editor_user)
+
+    created = client.post(
+        "/users",
+        json={
+            "name": "New Editor",
+            "email": f"new-{uuid.uuid4().hex[:8]}@test.com",
+            "password": "GoodPassword1!xx",
+            "role_id": str(editor_user.role_id),
+        },
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["role"]["permissions"] == {}
+    assert created.json()["role"]["name"] == "editor"
+
+    updated = client.put(
+        f"/users/{created.json()['id']}",
+        json={"name": "Renamed Editor"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["role"]["permissions"] == {}
+    assert updated.json()["name"] == "Renamed Editor"

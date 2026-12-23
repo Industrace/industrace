@@ -19,10 +19,24 @@ def get_vendor_from_mac(mac: str) -> str:
     return get_cached_oui_map().get(prefix, "Unknown Vendor")
 
 
+def _tenant_asset(session: Session, asset_id, tenant_id: UUID):
+    if asset_id is None:
+        return None
+    return (
+        session.query(Asset)
+        .filter(
+            Asset.id == asset_id,
+            Asset.tenant_id == tenant_id,
+            Asset.deleted_at == None,
+        )
+        .first()
+    )
+
+
 def sync_assets(session: Session, devices: dict, tenant_id: UUID, site_id: UUID):
     """
     Sync assets from devices dict (key=mac) to DB.
-    Update or create Asset.
+    Update or create Asset. Lookups are always scoped to tenant_id.
     """
     # Retrieve or create AssetType for network devices
     asset_type = (
@@ -37,32 +51,41 @@ def sync_assets(session: Session, devices: dict, tenant_id: UUID, site_id: UUID)
     updated_assets = []
 
     for mac, data in devices.items():
-        # Search interface with that MAC
+        # Search interface with that MAC in this tenant only
         iface = (
             session.query(AssetInterface)
-            .filter(AssetInterface.mac_address == mac)
+            .filter(
+                AssetInterface.mac_address == mac,
+                AssetInterface.tenant_id == tenant_id,
+            )
             .first()
         )
         asset = None
+        iface_by_ip = None
         if iface:
-            asset = session.query(Asset).filter(Asset.id == iface.asset_id).first()
-        else:
-            # If not found, search by IP (only if there is a single match)
+            asset = _tenant_asset(session, iface.asset_id, tenant_id)
+            if asset is None:
+                iface = None
+        if asset is None:
+            # If not found, search by IP (only if there is a single match in this tenant)
             ip = data["ips"][0] if data["ips"] else None
-            iface_by_ip = None
             if ip:
                 interfaces_by_ip = (
                     session.query(AssetInterface)
-                    .filter(AssetInterface.ip_address == ip)
+                    .filter(
+                        AssetInterface.ip_address == ip,
+                        AssetInterface.tenant_id == tenant_id,
+                    )
                     .all()
                 )
                 if len(interfaces_by_ip) == 1:
-                    iface_by_ip = interfaces_by_ip[0]
-                    asset = (
-                        session.query(Asset)
-                        .filter(Asset.id == iface_by_ip.asset_id)
-                        .first()
+                    candidate = interfaces_by_ip[0]
+                    candidate_asset = _tenant_asset(
+                        session, candidate.asset_id, tenant_id
                     )
+                    if candidate_asset is not None:
+                        iface_by_ip = candidate
+                        asset = candidate_asset
                 # If more than one interface with that IP, don't associate anything (asset remains None)
 
         vendor = get_vendor_from_mac(mac)
@@ -79,20 +102,26 @@ def sync_assets(session: Session, devices: dict, tenant_id: UUID, site_id: UUID)
             manufacturer = create_manufacturer(session, manufacturer_in, tenant_id)
 
         if asset:
+            # Never update another tenant's assets
+            if asset.tenant_id != tenant_id:
+                continue
             # update fields if necessary
             asset.site_id = site_id
-            asset.custom_fields["mac_address"] = mac
-            asset.custom_fields["vendor"] = vendor
+            custom_fields = dict(asset.custom_fields or {})
+            custom_fields["mac_address"] = mac
+            custom_fields["vendor"] = vendor
+            asset.custom_fields = custom_fields
             asset.protocols = protocols_list
             asset.manufacturer_id = manufacturer.id
-            
+
             # Aggiorna i protocolli dell'interfaccia corrispondente
-            if iface:
-                iface.protocols = protocols_list
-            elif iface_by_ip:
-                iface_by_ip.protocols = protocols_list
-                
+            if iface and iface.tenant_id == tenant_id:
+                iface.protocols = list(protocols_list)
+            elif iface_by_ip and iface_by_ip.tenant_id == tenant_id:
+                iface_by_ip.protocols = list(protocols_list)
+
             updated_assets.append(asset)
+            session.commit()
         else:
             # Retrieve the 'Active' status if it exists, otherwise the first available
             status_active = (
@@ -152,18 +181,27 @@ def sync_communications(
 
     assets = (
         session.query(Asset)
-        .filter(Asset.custom_fields["mac_address"].astext.in_(macs))
+        .filter(
+            Asset.tenant_id == tenant_id,
+            Asset.deleted_at == None,
+            Asset.custom_fields["mac_address"].astext.in_(macs),
+        )
         .all()
     )
     for asset in assets:
-        mac = asset.custom_fields.get("mac_address")
+        mac = (asset.custom_fields or {}).get("mac_address")
         if mac:
             mac_to_asset[mac] = asset
 
     # Retrieve all interfaces involved by MAC address
     mac_to_interface = {}
     interfaces = (
-        session.query(AssetInterface).filter(AssetInterface.mac_address.in_(macs)).all()
+        session.query(AssetInterface)
+        .filter(
+            AssetInterface.mac_address.in_(macs),
+            AssetInterface.tenant_id == tenant_id,
+        )
+        .all()
     )
     for iface in interfaces:
         mac_to_interface[iface.mac_address] = iface
@@ -172,9 +210,11 @@ def sync_communications(
     for src_mac, dsts in communications.items():
         # Search or create source interface
         src_iface = mac_to_interface.get(src_mac)
+        if src_iface and src_iface.tenant_id != tenant_id:
+            src_iface = None
         if not src_iface:
             src_asset = mac_to_asset.get(src_mac)
-            if src_asset:
+            if src_asset and src_asset.tenant_id == tenant_id:
                 src_iface_data = AssetInterfaceCreate(
                     asset_id=src_asset.id,
                     tenant_id=tenant_id,
@@ -192,9 +232,11 @@ def sync_communications(
         for dst_mac, count in dsts.items():
             # Search or create destination interface
             dst_iface = mac_to_interface.get(dst_mac)
+            if dst_iface and dst_iface.tenant_id != tenant_id:
+                dst_iface = None
             if not dst_iface:
                 dst_asset = mac_to_asset.get(dst_mac)
-                if dst_asset:
+                if dst_asset and dst_asset.tenant_id == tenant_id:
                     dst_iface_data = AssetInterfaceCreate(
                         asset_id=dst_asset.id,
                         tenant_id=tenant_id,

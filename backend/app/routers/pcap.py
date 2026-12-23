@@ -302,7 +302,10 @@ async def preview_pcap_files(
                 iface_by_ip = ifaces_by_ip[0]
                 asset = (
                     db.query(app.models.Asset)
-                    .filter(app.models.Asset.id == iface_by_ip.asset_id)
+                    .filter(
+                        app.models.Asset.id == iface_by_ip.asset_id,
+                        app.models.Asset.tenant_id == current_user.tenant_id,
+                    )
                     .first()
                 )
         if asset:

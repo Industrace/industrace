@@ -28,6 +28,7 @@ from app.schemas.discovered_device import (
 )
 from app.services.discovered_device_service import DiscoveredDeviceService
 from app.services.oui_lookup import lookup_vendor_by_mac
+from app.services.tenant_fk import require_asset, require_site
 from app.services.audit_decorator import audit_log_action
 
 
@@ -160,6 +161,8 @@ async def update_discovered_device(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dispositivo non trovato")
 
     update_dict = update_data.model_dump(exclude_unset=True)
+    if "matched_asset_id" in update_dict:
+        require_asset(db, current_user.tenant_id, update_dict.get("matched_asset_id"))
     for field, value in update_dict.items():
         setattr(device, field, value)
 
@@ -238,6 +241,8 @@ async def onboard_discovered_device(
 
     preferred_ip = (device.ip_addresses or [None])[0]
     suggested_name = request_data.name or device.hostname or (f"Discovered {preferred_ip}" if preferred_ip else f"Discovered {device.mac_address}")
+
+    require_site(db, current_user.tenant_id, device.site_id)
 
     asset = Asset(
         tenant_id=current_user.tenant_id,

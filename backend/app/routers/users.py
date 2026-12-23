@@ -156,7 +156,13 @@ def create_user(
         db.add(db_user)
         db.commit()
         db.refresh(db_user)
-        return db_user
+        db_user = (
+            db.query(User)
+            .options(joinedload(User.role), joinedload(User.tenant))
+            .filter(User.id == db_user.id)
+            .first()
+        )
+        return _user_read_for_caller(db_user, current_user)
     except ErrorCodeException:
         db.rollback()
         raise
@@ -428,7 +434,19 @@ def update_user(
         assert_role_assignment_allowed(
             db, current_user, user.role_id, target_user=db_user
         )
-    return crud_users.update_user(db, db_user, user)
+    elif db_user.role_id is not None:
+        # Non-role updates still cannot target a more privileged user.
+        assert_role_assignment_allowed(
+            db, current_user, db_user.role_id, target_user=db_user
+        )
+    updated = crud_users.update_user(db, db_user, user)
+    updated = (
+        db.query(User)
+        .options(joinedload(User.role), joinedload(User.tenant))
+        .filter(User.id == updated.id)
+        .first()
+    )
+    return _user_read_for_caller(updated, current_user)
 
 
 @router.get("/{user_id}", response_model=UserRead)

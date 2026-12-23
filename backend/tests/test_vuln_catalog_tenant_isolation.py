@@ -383,3 +383,58 @@ def test_asset_vulnerability_link_requires_tenant_asset_and_visible_vuln(vuln_db
     assert own_link.status_code == 201, own_link.text
     assert own_link.json()["asset_id"] == str(asset_a.id)
     assert own_link.json()["vulnerability_id"] == str(global_vuln.id)
+
+
+def test_get_vulnerability_hides_foreign_overlay_and_prefers_own_overlay(vuln_db):
+    tenant_a, user_a = _tenant_user(vuln_db, ADMIN_DEFAULT_PERMISSIONS, "A")
+    tenant_b, _ = _tenant_user(vuln_db, ADMIN_DEFAULT_PERMISSIONS, "B")
+    global_vuln = _vulnerability(vuln_db, "Global title", cve_id="CVE-2026-GET-1")
+    own_overlay = _vulnerability(
+        vuln_db,
+        "Tenant A overlay",
+        contributed_by_tenant_id=tenant_a.id,
+        cve_id="CVE-2026-GET-1",
+    )
+    foreign_overlay = _vulnerability(
+        vuln_db,
+        "Tenant B overlay",
+        contributed_by_tenant_id=tenant_b.id,
+        cve_id="CVE-2026-GET-2",
+    )
+    client = _client(vuln_db, user_a)
+
+    foreign = client.get(f"/vulnerabilities/{foreign_overlay.id}")
+    assert foreign.status_code == 404
+
+    preferred = client.get(f"/vulnerabilities/{global_vuln.id}")
+    assert preferred.status_code == 200, preferred.text
+    assert preferred.json()["id"] == str(own_overlay.id)
+    assert preferred.json()["title"] == "Tenant A overlay"
+
+
+def test_asset_vulnerability_list_does_not_serialize_foreign_overlay(vuln_db):
+    tenant_a, user_a = _tenant_user(vuln_db, ADMIN_DEFAULT_PERMISSIONS, "A")
+    tenant_b, _ = _tenant_user(vuln_db, ADMIN_DEFAULT_PERMISSIONS, "B")
+    asset_a = _asset(vuln_db, tenant_a, "OwnAsset")
+    foreign_overlay = _vulnerability(
+        vuln_db,
+        "Secret overlay title",
+        contributed_by_tenant_id=tenant_b.id,
+        cve_id="CVE-2026-LEAK-1",
+    )
+    vuln_db.add(
+        AssetVulnerability(
+            id=uuid.uuid4(),
+            tenant_id=tenant_a.id,
+            asset_id=asset_a.id,
+            vulnerability_id=foreign_overlay.id,
+        )
+    )
+    vuln_db.commit()
+
+    client = _client(vuln_db, user_a)
+    listed = client.get(f"/vulnerabilities/assets/{asset_a.id}")
+    assert listed.status_code == 200, listed.text
+    assert listed.json()
+    assert listed.json()[0]["vulnerability"] is None
+    assert "Secret overlay title" not in listed.text
