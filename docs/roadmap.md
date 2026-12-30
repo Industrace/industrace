@@ -70,7 +70,7 @@ See [Release Notes](release-notes.md) and [CHANGELOG](../CHANGELOG.md) for full 
 - Shared vulnerability catalog and platform feeds protected from tenant overwrite
 - Role assignment cannot exceed the caller's privileges
 - SSO/MFA/session, outbound URL, SMTP-secret, and probe-auth hardening
-- Coordinated disclosure; credit zWorldDz
+- Coordinated disclosure; credit zWorldDz. Published advisories: [GHSA-vrmq-67fx-785f](https://github.com/Industrace/industrace/security/advisories/GHSA-vrmq-67fx-785f), [GHSA-955q-p2xc-p8q6](https://github.com/Industrace/industrace/security/advisories/GHSA-955q-p2xc-p8q6), [GHSA-fwqw-4274-mfj4](https://github.com/Industrace/industrace/security/advisories/GHSA-fwqw-4274-mfj4), [GHSA-f9jj-5gxg-m2wh](https://github.com/Industrace/industrace/security/advisories/GHSA-f9jj-5gxg-m2wh), [GHSA-4pj7-p9wp-995r](https://github.com/Industrace/industrace/security/advisories/GHSA-4pj7-p9wp-995r), [GHSA-39fp-86h6-4879](https://github.com/Industrace/industrace/security/advisories/GHSA-39fp-86h6-4879), [GHSA-2w3j-mjcg-7598](https://github.com/Industrace/industrace/security/advisories/GHSA-2w3j-mjcg-7598), [GHSA-6jm6-8c9f-9746](https://github.com/Industrace/industrace/security/advisories/GHSA-6jm6-8c9f-9746), [GHSA-9xqv-mc5w-8928](https://github.com/Industrace/industrace/security/advisories/GHSA-9xqv-mc5w-8928)
 
 ### v2.3.5 — IEC 62443-3-3 catalog numbering
 

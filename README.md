@@ -295,7 +295,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** and **[Release Notes](docs/release-notes.md
 
 ### [v2.3.6] - December 30, 2026
 - **Security**: tenant isolation, vulnerability-catalog authorization, role-assignment ceiling, SSO/MFA/session hardening, outbound URL checks
-- Coordinated disclosure; credit **zWorldDz**. Security advisories will be published with the public release
+- Coordinated disclosure; credit **zWorldDz**. Security advisories: [GHSA-vrmq-67fx-785f](https://github.com/Industrace/industrace/security/advisories/GHSA-vrmq-67fx-785f), [GHSA-955q-p2xc-p8q6](https://github.com/Industrace/industrace/security/advisories/GHSA-955q-p2xc-p8q6), [GHSA-fwqw-4274-mfj4](https://github.com/Industrace/industrace/security/advisories/GHSA-fwqw-4274-mfj4), [GHSA-f9jj-5gxg-m2wh](https://github.com/Industrace/industrace/security/advisories/GHSA-f9jj-5gxg-m2wh), [GHSA-4pj7-p9wp-995r](https://github.com/Industrace/industrace/security/advisories/GHSA-4pj7-p9wp-995r), [GHSA-39fp-86h6-4879](https://github.com/Industrace/industrace/security/advisories/GHSA-39fp-86h6-4879), [GHSA-2w3j-mjcg-7598](https://github.com/Industrace/industrace/security/advisories/GHSA-2w3j-mjcg-7598), [GHSA-6jm6-8c9f-9746](https://github.com/Industrace/industrace/security/advisories/GHSA-6jm6-8c9f-9746), [GHSA-9xqv-mc5w-8928](https://github.com/Industrace/industrace/security/advisories/GHSA-9xqv-mc5w-8928)
 - See [CHANGELOG.md](CHANGELOG.md) and [Release Notes](docs/release-notes.md)
 
 ### [v2.3.5] - December 14, 2026

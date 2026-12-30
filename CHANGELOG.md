@@ -16,7 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Authentication**: SSO, MFA, and session handling were tightened. The MFA step is handed off with HttpOnly cookies. Outside local development the API refuses an empty or default `SECRET_KEY`
 - **Outbound requests**: vulnerability feeds, SSO metadata, and connectivity tests validate destination URLs before the server contacts them
 - **Hardening**: tenant SMTP secrets are stored encrypted (legacy plaintext rows still decrypt); XML vulnerability feeds use a hardened parser; the public health endpoint returns a minimal payload; Network Probes authenticate with the `X-API-Key` header
-- **Coordinated disclosure**: these issues were handled privately before this release. Thanks to **zWorldDz** for the original reports. Additional hardening followed a private review. Security advisories will be published with the public release
+- **Coordinated disclosure**: these issues were handled privately before this release. Thanks to **zWorldDz** for the original reports. Additional hardening followed a private review. Security advisories:
+  - [GHSA-vrmq-67fx-785f](https://github.com/Industrace/industrace/security/advisories/GHSA-vrmq-67fx-785f): Cross-tenant asset update via missing tenant checks on PUT/PATCH asset endpoints
+  - [GHSA-955q-p2xc-p8q6](https://github.com/Industrace/industrace/security/advisories/GHSA-955q-p2xc-p8q6): PCAP import can update assets in another tenant via global MAC or IP lookup
+  - [GHSA-fwqw-4274-mfj4](https://github.com/Industrace/industrace/security/advisories/GHSA-fwqw-4274-mfj4): Evidence records can reference other-tenant objects and leak related names
+  - [GHSA-f9jj-5gxg-m2wh](https://github.com/Industrace/industrace/security/advisories/GHSA-f9jj-5gxg-m2wh): Tenant editor can create global vulnerabilities that auto-match assets across tenants
+  - [GHSA-4pj7-p9wp-995r](https://github.com/Industrace/industrace/security/advisories/GHSA-4pj7-p9wp-995r): Tenant users can overwrite shared CVE records and modify platform vulnerability feeds
+  - [GHSA-39fp-86h6-4879](https://github.com/Industrace/industrace/security/advisories/GHSA-39fp-86h6-4879): Unchecked role_id on user create/update allows privilege escalation to tenant admin
+  - [GHSA-2w3j-mjcg-7598](https://github.com/Industrace/industrace/security/advisories/GHSA-2w3j-mjcg-7598): Generic OIDC login accepts a JWT without verifying its signature
+  - [GHSA-6jm6-8c9f-9746](https://github.com/Industrace/industrace/security/advisories/GHSA-6jm6-8c9f-9746): SSO login issues a session without enforcing the tenant MFA policy
+  - [GHSA-9xqv-mc5w-8928](https://github.com/Industrace/industrace/security/advisories/GHSA-9xqv-mc5w-8928): SSO configuration URLs are fetched by the server without SSRF protections
 
 ### Changed
 - **Probe authentication**: the probe API accepts the key only in the `X-API-Key` header
