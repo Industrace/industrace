@@ -20,9 +20,17 @@ def get_tenant_by_slug(db: Session, slug: str) -> Optional[Tenant]:
     return db.query(Tenant).filter(Tenant.slug == slug).first()
 
 
-def get_tenants(db: Session, skip: int = 0, limit: int = 100) -> List[Tenant]:
-    """List all tenants with pagination"""
-    return db.query(Tenant).offset(skip).limit(limit).all()
+def get_tenants(
+    db: Session,
+    skip: int = 0,
+    limit: int = 100,
+    tenant_id: Optional[uuid.UUID] = None,
+) -> List[Tenant]:
+    """List tenants with pagination, optionally scoped to a single tenant."""
+    query = db.query(Tenant)
+    if tenant_id is not None:
+        query = query.filter(Tenant.id == tenant_id)
+    return query.offset(skip).limit(limit).all()
 
 
 def create_tenant(db: Session, tenant: TenantCreate) -> Tenant:

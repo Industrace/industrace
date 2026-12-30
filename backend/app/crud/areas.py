@@ -5,11 +5,13 @@ import uuid
 
 from app.models.area import Area
 from app.schemas.area import AreaCreate, AreaUpdate
+from app.services.tenant_fk import validate_area_foreign_keys
 
 
 def create_area(db: Session, area_in: AreaCreate, tenant_id: uuid.UUID) -> Area:
     """Create a new area"""
     area_data = area_in.model_dump()
+    validate_area_foreign_keys(db, tenant_id, area_data)
     area_data["tenant_id"] = tenant_id
     
     db_area = Area(**area_data)
@@ -57,6 +59,7 @@ def update_area(
         return None
     
     update_data = area_update.model_dump(exclude_unset=True)
+    validate_area_foreign_keys(db, tenant_id, update_data)
     for field, value in update_data.items():
         setattr(db_area, field, value)
     

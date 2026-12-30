@@ -385,7 +385,7 @@ async function fetchConfig() {
         client_secret: '', // Never show existing secret
         tenant_domain: config.value.tenant_domain || '',
         redirect_uri: config.value.redirect_uri || '',
-        auto_provision_enabled: config.value.auto_provision_enabled !== false,
+        auto_provision_enabled: config.value.auto_provision_enabled === true,
         domain_restriction: config.value.domain_restriction || ''
       }
     } else {

@@ -42,12 +42,6 @@
         <Dropdown v-model="bulkValue" :options="manufacturers" optionLabel="name" optionValue="id" :placeholder="t('assets.fields.manufacturer')" />
       </div>
       
-      <!-- VLAN -->
-      <div class="p-field" v-if="bulkField === 'vlan'">
-        <label for="bulk_vlan">{{ t('assets.fields.vlan') }}</label>
-        <InputText id="bulk_vlan" v-model="bulkValue" />
-      </div>
-      
       <!-- Business Criticality -->
       <div class="p-field" v-if="bulkField === 'business_criticality'">
         <label>{{ t('assets.fields.businessCriticality') }}</label>
@@ -62,7 +56,7 @@
       </div>
       
       <!-- Altri campi generici -->
-      <div class="p-field" v-if="bulkField && !['status_id','site_id','area_id','asset_type_id','location_id','manufacturer_id','vlan','business_criticality'].includes(bulkField)">
+      <div class="p-field" v-if="bulkField && !['status_id','site_id','area_id','asset_type_id','location_id','manufacturer_id','business_criticality'].includes(bulkField)">
         <label for="bulk_generic">{{ t('assets.value') }}</label>
         <InputText id="bulk_generic" v-model="bulkValue" />
       </div>
@@ -107,7 +101,6 @@ const bulkFieldOptions = [
   { label: t('common.fields.location'), value: 'location_id' },
   { label: t('common.fields.type'), value: 'asset_type_id' },
   { label: t('common.fields.manufacturer'), value: 'manufacturer_id' },
-  { label: t('assets.fields.vlan'), value: 'vlan' },
   { label: t('assets.fields.businessCriticality'), value: 'business_criticality' }
 ]
 

@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models import User, Tenant
 from app.services.auth import get_current_user
 from app.services.audit_decorator import audit_log_action
-from app.services.rbac import require_permission
+from app.services.rbac import require_permission, assert_role_assignment_allowed
 from app.crud import sso as crud_sso
 from app.schemas.sso import (
     TenantSSOConfigRead,
@@ -29,6 +29,9 @@ from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
 from app.services.sso_auth import SSOAuthService
 from app.services.azure_ad_service import AzureADService
+from app.services.mfa import evaluate_login_mfa_gate
+from app.services.mfa_cookies import set_mfa_pending_cookie, set_mfa_setup_cookie
+from app.services.url_safety import UnsafeURLError, validate_sso_config_urls
 from app.config import settings
 from app.services.audit_log import create_audit_log, resolve_audit_language
 from app.services.sso_state_store import consume_sso_state, store_sso_state
@@ -43,6 +46,49 @@ router = APIRouter(
 )
 
 
+def _registered_redirect_uri(sso_config) -> str:
+    registered = None
+    if sso_config is not None:
+        registered = (sso_config.redirect_uri or "").strip() or None
+    return registered or settings.SSO_REDIRECT_URI
+
+
+def _resolve_redirect_uri(sso_config, requested: Optional[str]) -> str:
+    registered = _registered_redirect_uri(sso_config)
+    candidate = (requested or "").strip()
+    if candidate and candidate != registered:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="redirect_uri does not match the registered value",
+        )
+    return registered
+
+
+def _require_tenant_id(tenant_id: Optional[uuid.UUID]) -> uuid.UUID:
+    if not tenant_id:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.TENANT_ID_REQUIRED,
+            detail="tenant_id required",
+        )
+    return tenant_id
+
+
+# Public helper for the login page: single-tenant installs can discover tenant_id.
+@router.get("/bootstrap")
+async def sso_login_bootstrap(db: Session = Depends(get_db)):
+    tenants = (
+        db.query(Tenant)
+        .filter(Tenant.is_active == True)
+        .limit(2)
+        .all()
+    )
+    if len(tenants) == 1:
+        return {"tenant_id": str(tenants[0].id), "tenant_required": False}
+    return {"tenant_id": None, "tenant_required": True}
+
+
 # Public endpoint to check if SSO is enabled (for login page)
 @router.get("/enabled")
 async def check_sso_enabled(
@@ -52,14 +98,9 @@ async def check_sso_enabled(
     """
     Public endpoint to check if SSO is enabled for a tenant.
     Used by login page to show/hide SSO button.
+    tenant_id is required so callers cannot probe the first tenant implicitly.
     """
-    # If tenant_id not provided, try to get from first tenant (for testing)
-    if not tenant_id:
-        tenant = db.query(Tenant).first()
-        if tenant:
-            tenant_id = tenant.id
-        else:
-            return {"enabled": False, "provider": None}
+    tenant_id = _require_tenant_id(tenant_id)
     
     sso_config = crud_sso.get_sso_config(db, tenant_id)
     if not sso_config or not sso_config.enabled:
@@ -99,7 +140,28 @@ def create_sso_config(
     perm=Depends(require_permission("sso", 2)),
 ):
     """Create SSO configuration for current tenant"""
-    
+    if sso_config.default_role_id is not None:
+        assert_role_assignment_allowed(db, current_user, sso_config.default_role_id)
+
+    try:
+        validate_sso_config_urls(
+            sso_config.provider_type,
+            {
+                "tenant_domain": sso_config.tenant_domain,
+                "authority_url": sso_config.authority_url,
+                "authorization_endpoint": sso_config.authorization_endpoint,
+                "token_endpoint": sso_config.token_endpoint,
+                "userinfo_endpoint": sso_config.userinfo_endpoint,
+                "jwks_uri": sso_config.jwks_uri,
+            },
+        )
+    except UnsafeURLError as e:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=str(e),
+        )
+
     try:
         db_sso_config = crud_sso.create_sso_config(
             db, sso_config, current_user.tenant_id, current_user.id
@@ -122,10 +184,57 @@ def update_sso_config(
     perm=Depends(require_permission("sso", 2)),
 ):
     """Update SSO configuration for current tenant"""
-    
-    db_sso_config = crud_sso.update_sso_config(
-        db, current_user.tenant_id, sso_config_update
+    update_fields = sso_config_update.model_dump(exclude_unset=True)
+    if update_fields.get("default_role_id") is not None:
+        assert_role_assignment_allowed(db, current_user, update_fields["default_role_id"])
+
+    existing = crud_sso.get_sso_config(db, current_user.tenant_id)
+    provider_type = update_fields.get("provider_type") or (
+        existing.provider_type if existing else None
     )
+    try:
+        validate_sso_config_urls(
+            provider_type,
+            {
+                "tenant_domain": update_fields.get(
+                    "tenant_domain", existing.tenant_domain if existing else None
+                ),
+                "authority_url": update_fields.get(
+                    "authority_url", existing.authority_url if existing else None
+                ),
+                "authorization_endpoint": update_fields.get(
+                    "authorization_endpoint",
+                    existing.authorization_endpoint if existing else None,
+                ),
+                "token_endpoint": update_fields.get(
+                    "token_endpoint", existing.token_endpoint if existing else None
+                ),
+                "userinfo_endpoint": update_fields.get(
+                    "userinfo_endpoint",
+                    existing.userinfo_endpoint if existing else None,
+                ),
+                "jwks_uri": update_fields.get(
+                    "jwks_uri", existing.jwks_uri if existing else None
+                ),
+            },
+        )
+    except UnsafeURLError as e:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=str(e),
+        )
+
+    try:
+        db_sso_config = crud_sso.update_sso_config(
+            db, current_user.tenant_id, sso_config_update
+        )
+    except ValueError as e:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=str(e)
+        )
     if not db_sso_config:
         raise ErrorCodeException(
             status_code=404,
@@ -176,7 +285,7 @@ async def sso_connect_start(
             enabled=False,
             client_id="",  # Will be set after callback
             client_secret="",  # Will be set after callback
-            redirect_uri=connect_start.redirect_uri or settings.SSO_REDIRECT_URI
+            redirect_uri=settings.SSO_REDIRECT_URI
         )
         sso_config = crud_sso.create_sso_config(
             db, temp_config, current_user.tenant_id, current_user.id
@@ -188,7 +297,7 @@ async def sso_connect_start(
     
     store_sso_state(state, code_verifier, current_user.tenant_id, db)
 
-    redirect_uri = connect_start.redirect_uri or settings.SSO_REDIRECT_URI
+    redirect_uri = _resolve_redirect_uri(sso_config, connect_start.redirect_uri)
     
     # Get authorization URL
     try:
@@ -220,17 +329,7 @@ async def sso_authorize(
     db: Session = Depends(get_db),
 ):
     """OAuth2 authorization endpoint - redirects to identity provider"""
-    # Get tenant from query or use default
-    if not tenant_id:
-        # Try to get from first tenant (for testing)
-        tenant = db.query(Tenant).first()
-        if not tenant:
-            raise ErrorCodeException(
-                status_code=400,
-                error_code=ErrorCode.INVALID_INPUT,
-                detail="tenant_id required"
-            )
-        tenant_id = tenant.id
+    tenant_id = _require_tenant_id(tenant_id)
     
     sso_config = crud_sso.get_sso_config(db, tenant_id)
     if not sso_config or not sso_config.enabled:
@@ -246,14 +345,14 @@ async def sso_authorize(
             error_code=ErrorCode.INVALID_INPUT,
             detail=f"Provider mismatch: expected {sso_config.provider_type}, got {provider}"
         )
+
+    redirect_uri = _resolve_redirect_uri(sso_config, redirect_uri)
     
     # Generate state and PKCE
     state = SSOAuthService.generate_state()
     code_verifier, code_challenge = SSOAuthService.generate_pkce()
     
     store_sso_state(state, code_verifier, tenant_id, db)
-    
-    redirect_uri = redirect_uri or sso_config.redirect_uri or settings.SSO_REDIRECT_URI
     
     auth_url = SSOAuthService.get_authorization_url(
         sso_config,
@@ -326,13 +425,41 @@ async def sso_callback(
         
         # Get user info
         logger.info("Retrieving user info from identity provider")
-        user_info = await SSOAuthService.get_user_info(sso_config, access_token)
+        user_info = await SSOAuthService.get_user_info(
+            sso_config, access_token, token_response=token_response
+        )
         
         # Find or create user
         logger.info("Finding or creating user")
         user = SSOAuthService.find_or_create_user(
             db, user_info, tenant_id, sso_config
         )
+
+        frontend_url = settings.SSO_REDIRECT_URI.replace("/auth/sso/callback", "")
+        tenant = user.tenant
+        if tenant is None:
+            tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).first()
+        mfa_gate = evaluate_login_mfa_gate(user, tenant)
+        if mfa_gate["action"] == "locked":
+            locked_until = mfa_gate.get("locked_until")
+            locked_msg = (
+                f"MFA locked until {locked_until.isoformat()}."
+                if locked_until
+                else "MFA is locked."
+            )
+            raise ValueError(locked_msg)
+        if mfa_gate["action"] == "setup":
+            response = RedirectResponse(
+                url=f"{frontend_url}/auth/sso/success?mfa=setup"
+            )
+            set_mfa_setup_cookie(response, mfa_gate["mfa_setup_token"])
+            return response
+        if mfa_gate["action"] == "verify":
+            response = RedirectResponse(
+                url=f"{frontend_url}/auth/sso/success?mfa=verify"
+            )
+            set_mfa_pending_cookie(response, mfa_gate["mfa_token"])
+            return response
         
         # Create JWT token
         logger.info(f"Creating JWT token for user {user.id}")
@@ -355,7 +482,6 @@ async def sso_callback(
         
         logger.info(f"SSO login successful for user {user.id} ({user.email})")
         
-        frontend_url = settings.SSO_REDIRECT_URI.replace("/auth/sso/callback", "")
         redirect_url = f"{frontend_url}/auth/sso/success"
         
         response = RedirectResponse(url=redirect_url)
@@ -421,7 +547,9 @@ async def test_sso_connection(
                 error="No discovery URL available"
             )
         
-        discovery = await SSOAuthService.fetch_oidc_discovery(discovery_url)
+        discovery = await SSOAuthService.fetch_oidc_discovery(
+            discovery_url, provider=sso_config.provider_type
+        )
         
         # Update test status
         sso_config.last_test_at = datetime.now()
@@ -465,7 +593,11 @@ def get_user_auth_methods(
             error_code=ErrorCode.ACCESS_DENIED
         )
     
-    user = db.query(User).filter(User.id == user_id).first()
+    user = (
+        db.query(User)
+        .filter(User.id == user_id, User.tenant_id == current_user.tenant_id)
+        .first()
+    )
     if not user:
         raise ErrorCodeException(
             status_code=404,
@@ -617,6 +749,8 @@ async def import_azure_ad_users(
                 error_code=ErrorCode.ASSET_NOT_FOUND,
                 detail="Role not found"
             )
+
+        assert_role_assignment_allowed(db, current_user, import_request.role_id)
         
         logger.info(f"Role verified: {role.name} (id: {role.id})")
         
@@ -700,6 +834,21 @@ async def import_azure_ad_users(
                 if existing_user:
                     # Update existing user
                     logger.info(f"Updating existing user {existing_user.id} ({email})")
+                    try:
+                        assert_role_assignment_allowed(
+                            db,
+                            current_user,
+                            import_request.role_id,
+                            target_user=existing_user,
+                        )
+                    except ErrorCodeException as role_error:
+                        errors.append({
+                            "user_id": azure_user_id,
+                            "email": email,
+                            "error": role_error.message_detail or role_error.detail,
+                        })
+                        skipped += 1
+                        continue
                     existing_user.external_id = external_id
                     existing_user.sso_email = sso_email
                     existing_user.auth_provider = "azure_ad"

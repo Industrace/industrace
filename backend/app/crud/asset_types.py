@@ -71,10 +71,16 @@ def create_asset_type(
 
 
 def update_asset_type(
-    db: Session, asset_type_id: uuid.UUID, asset_type_update: AssetTypeUpdate
+    db: Session,
+    asset_type_id: uuid.UUID,
+    asset_type_update: AssetTypeUpdate,
+    tenant_id: Optional[uuid.UUID] = None,
 ) -> Optional[AssetType]:
-    """Update an existing asset type"""
-    db_asset_type = db.query(AssetType).filter(AssetType.id == asset_type_id).first()
+    """Update an existing asset type owned by the given tenant."""
+    query = db.query(AssetType).filter(AssetType.id == asset_type_id)
+    if tenant_id is not None:
+        query = query.filter(AssetType.tenant_id == tenant_id)
+    db_asset_type = query.first()
     if db_asset_type:
         for key, value in asset_type_update.model_dump(exclude_unset=True).items():
             setattr(db_asset_type, key, value)
@@ -83,9 +89,14 @@ def update_asset_type(
     return db_asset_type
 
 
-def delete_asset_type(db: Session, asset_type_id: uuid.UUID) -> bool:
-    """Delete an asset type"""
-    db_asset_type = db.query(AssetType).filter(AssetType.id == asset_type_id).first()
+def delete_asset_type(
+    db: Session, asset_type_id: uuid.UUID, tenant_id: Optional[uuid.UUID] = None
+) -> bool:
+    """Delete an asset type owned by the given tenant."""
+    query = db.query(AssetType).filter(AssetType.id == asset_type_id)
+    if tenant_id is not None:
+        query = query.filter(AssetType.tenant_id == tenant_id)
+    db_asset_type = query.first()
     if db_asset_type:
         db.delete(db_asset_type)
         db.commit()

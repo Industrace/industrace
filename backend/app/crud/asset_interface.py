@@ -13,8 +13,11 @@ def create_interface(db: Session, interface_in: AssetInterfaceCreate):
     return db_interface
 
 
-def get_interface(db: Session, interface_id: UUID):
-    return db.query(AssetInterface).filter(AssetInterface.id == interface_id).first()
+def get_interface(db: Session, interface_id: UUID, tenant_id: UUID | None = None):
+    query = db.query(AssetInterface).filter(AssetInterface.id == interface_id)
+    if tenant_id is not None:
+        query = query.filter(AssetInterface.tenant_id == tenant_id)
+    return query.first()
 
 
 def get_interfaces_by_asset(db: Session, asset_id: UUID):

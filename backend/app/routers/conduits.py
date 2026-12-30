@@ -17,6 +17,7 @@ from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
 from app.services.feature_guard import require_iec62443_enabled
 from app.services.rbac import require_section_access
+from app.services.tenant_fk import require_security_zone
 
 router = APIRouter(
     prefix="/conduits",
@@ -222,6 +223,18 @@ def update_conduit(
     
     # Update fields
     update_data = conduit_data.model_dump(exclude_unset=True)
+    from_zone_id = update_data.get("from_zone_id", conduit.from_zone_id)
+    to_zone_id = update_data.get("to_zone_id", conduit.to_zone_id)
+    if "from_zone_id" in update_data:
+        require_security_zone(db, current_user.tenant_id, update_data.get("from_zone_id"))
+    if "to_zone_id" in update_data:
+        require_security_zone(db, current_user.tenant_id, update_data.get("to_zone_id"))
+    if from_zone_id and to_zone_id and from_zone_id == to_zone_id:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="From and to zones cannot be the same",
+        )
     for key, value in update_data.items():
         setattr(conduit, key, value)
     

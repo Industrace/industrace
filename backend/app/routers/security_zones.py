@@ -26,6 +26,7 @@ from app.schemas.asset_zone_membership import (
     AssetZoneMembershipUpdate,
     AssetZoneMembershipRead
 )
+from app.services.tenant_fk import validate_security_zone_foreign_keys
 
 router = APIRouter(
     prefix="/security-zones",
@@ -171,6 +172,9 @@ def create_security_zone(
     perm=Depends(require_permission("security_zones", 2)),
 ):
     """Create a new security zone"""
+    validate_security_zone_foreign_keys(
+        db, current_user.tenant_id, zone_data.model_dump()
+    )
     zone = SecurityZone(
         tenant_id=current_user.tenant_id,
         **zone_data.model_dump()
@@ -208,6 +212,7 @@ def update_security_zone(
     
     # Update fields
     update_data = zone_data.model_dump(exclude_unset=True)
+    validate_security_zone_foreign_keys(db, current_user.tenant_id, update_data)
     for key, value in update_data.items():
         setattr(zone, key, value)
     

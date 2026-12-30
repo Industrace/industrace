@@ -7,6 +7,7 @@ from sqlalchemy import and_
 
 from app.models import NotificationQueue, NotificationLog, TenantSMTPConfig
 from app.services.email_service import EmailConfig, EmailProvider, send_email
+from app.services.smtp_secrets import decrypt_smtp_secret
 import logging
 
 logger = logging.getLogger(__name__)
@@ -33,16 +34,21 @@ class EmailQueueProcessor:
             smtp_host=smtp_config.host,
             smtp_port=smtp_config.port,
             smtp_username=smtp_config.username,
-            smtp_password=smtp_config.password,
+            smtp_password=decrypt_smtp_secret(smtp_config.password),
             smtp_use_tls=smtp_config.use_tls,
             from_email=smtp_config.from_email
         )
     
     @staticmethod
-    def process_queue(db: Session, batch_size: int = 50) -> Dict[str, int]:
+    def process_queue(
+        db: Session, batch_size: int = 50, tenant_id: Optional[uuid.UUID] = None
+    ) -> Dict[str, int]:
         """
         Process notification queue.
         Returns: {'sent': int, 'failed': int, 'skipped': int}
+
+        When tenant_id is set, only that tenant's pending items are processed.
+        Background workers may omit tenant_id to drain the global queue.
         """
         stats = {'sent': 0, 'failed': 0, 'skipped': 0}
         
@@ -51,15 +57,13 @@ class EmailQueueProcessor:
             
             # Get pending notifications scheduled for now or earlier
             try:
-                pending = (
-                    db.query(NotificationQueue)
-                    .filter(
-                        NotificationQueue.status == 'pending',
-                        NotificationQueue.scheduled_for <= now
-                    )
-                    .limit(batch_size)
-                    .all()
+                query = db.query(NotificationQueue).filter(
+                    NotificationQueue.status == 'pending',
+                    NotificationQueue.scheduled_for <= now,
                 )
+                if tenant_id is not None:
+                    query = query.filter(NotificationQueue.tenant_id == tenant_id)
+                pending = query.limit(batch_size).all()
             except Exception as e:
                 logger.error(f"Error querying notification queue: {e}", exc_info=True)
                 db.rollback()

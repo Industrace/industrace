@@ -4,7 +4,7 @@
 
 This roadmap outlines the development path for Industrace, the Configuration Management Database for Industrial Control Systems. The focus is on stability, documentation, and community growth.
 
-**Current version:** v2.3.5 (December 2026) — **pilot recommended**; IEC 62443-3-3 SR 4.2 / SR 4.3 / SR 1.10 catalog correction; MCP read-only for AI clients, External API composite routes, ICS Advisory feeds, upload path hardening; MFA/TOTP available for local users; not validated for production OT environments without lab testing.
+**Current version:** v2.3.6 (December 2026) — **pilot recommended**; security patch for tenant isolation, catalog and role-assignment authorization, and authentication/outbound-request hardening; IEC 62443-3-3 catalog numbering from 2.3.5; MCP read-only for AI clients, External API composite routes, ICS Advisory feeds, upload path hardening; MFA/TOTP available for local users; not validated for production OT environments without lab testing.
 
 ## Delivered in v2.0 (June 2026)
 
@@ -63,6 +63,14 @@ See [Release Notes](release-notes.md) and [CHANGELOG](../CHANGELOG.md) for full 
 - Asset type/status create bound to the authenticated tenant
 - UI default locale English (`setLanguage()` keeps `document.documentElement.lang` in sync)
 - Probe image installs `libpcap-dev` — see [probe/README.md](../probe/README.md)
+
+### v2.3.6 — Tenant isolation and authorization hardening
+
+- Tenant-scoped reads and writes for inventory, evidence, packet captures, and related records
+- Shared vulnerability catalog and platform feeds protected from tenant overwrite
+- Role assignment cannot exceed the caller's privileges
+- SSO/MFA/session, outbound URL, SMTP-secret, and probe-auth hardening
+- Coordinated disclosure; credit zWorldDz
 
 ### v2.3.5 — IEC 62443-3-3 catalog numbering
 
@@ -189,7 +197,7 @@ See [Release Notes](release-notes.md) and [CHANGELOG](../CHANGELOG.md) for full 
 
 ## Conclusion
 
-Industrace has delivered the core v2 feature set (CMDB ICS, IEC 62443, CVE intelligence, Network Probes, MFA/TOTP, MCP/External API) and remains in a **pilot stability** phase through v2.3.5. The next wave targets **PWA**, complete user documentation, and incremental hardening — driven by pilot feedback rather than large new feature blocks.
+Industrace has delivered the core v2 feature set (CMDB ICS, IEC 62443, CVE intelligence, Network Probes, MFA/TOTP, MCP/External API) and remains in a **pilot stability** phase through v2.3.6. The next wave targets **PWA**, complete user documentation, and incremental hardening — driven by pilot feedback rather than large new feature blocks.
 
 ---
 

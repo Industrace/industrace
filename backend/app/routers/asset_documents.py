@@ -151,15 +151,15 @@ def get_document(
     db: Session = Depends(get_db),
 ):
     document = (
-        db.query(AssetDocument).filter_by(id=document_id, asset_id=asset_id).first()
+        db.query(AssetDocument)
+        .filter_by(
+            id=document_id, asset_id=asset_id, tenant_id=current_user.tenant_id
+        )
+        .first()
     )
     if not document:
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_DOCUMENT_NOT_FOUND
-        )
-    if document.tenant_id != current_user.tenant_id:
-        raise ErrorCodeException(
-            status_code=403, error_code=ErrorCode.UNAUTHORIZED_ASSET_ACCESS
         )
 
     try:

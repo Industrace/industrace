@@ -22,10 +22,30 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER
 import qrcode
 
+from app.config import settings
 from app.schemas.print import normalize_print_language
 from app.services.print_data import option_enabled
+from app.services.upload_paths import resolve_stored_upload_path
 
 logger = logging.getLogger(__name__)
+
+
+def _contained_print_photo_path(stored_path: Optional[str]) -> Optional[str]:
+    if not stored_path:
+        return None
+    candidate = Path(stored_path)
+    upload_root = Path(settings.UPLOAD_DIR)
+    try:
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            resolved.relative_to(upload_root.resolve())
+        else:
+            resolved = resolve_stored_upload_path(upload_root, stored_path)
+    except (OSError, ValueError):
+        return None
+    if not resolved.is_file():
+        return None
+    return str(resolved)
 
 _ASSET_I18N = {
     "en": {
@@ -650,9 +670,10 @@ class PDFGenerator:
         ):
             for photo in asset.get("photos") or []:
                 path = photo.get("file_path") if isinstance(photo, dict) else None
-                if path and os.path.exists(path):
+                safe_path = _contained_print_photo_path(path)
+                if safe_path:
                     try:
-                        story.append(Image(path, width=40 * mm, height=40 * mm))
+                        story.append(Image(safe_path, width=40 * mm, height=40 * mm))
                         story.append(Spacer(1, 4))
                         break
                     except Exception:

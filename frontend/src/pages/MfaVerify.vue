@@ -83,7 +83,8 @@ const canSubmit = computed(() => {
 
 onMounted(() => {
   mfaToken.value = sessionStorage.getItem('mfa_token') || ''
-  if (!mfaToken.value) {
+  const cookieHandoff = sessionStorage.getItem('mfa_cookie_handoff') === '1'
+  if (!mfaToken.value && !cookieHandoff) {
     router.replace('/login')
   }
 })
@@ -101,6 +102,7 @@ function toggleMode() {
 
 function goLogin() {
   sessionStorage.removeItem('mfa_token')
+  sessionStorage.removeItem('mfa_cookie_handoff')
   router.push('/login')
 }
 
@@ -110,6 +112,7 @@ async function submit() {
   try {
     await authStore.verifyMfa(mfaToken.value, code.value.trim())
     sessionStorage.removeItem('mfa_token')
+    sessionStorage.removeItem('mfa_cookie_handoff')
     toast.add({
       severity: 'success',
       summary: t('common.messages.success'),

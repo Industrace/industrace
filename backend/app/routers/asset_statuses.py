@@ -72,7 +72,7 @@ def update_status(
     db: Session = Depends(get_db),
 ):
     status = crud_asset_statuses.get_asset_status(db, status_id, current_user.tenant_id)
-    if not status:
+    if not status or status.tenant_id != current_user.tenant_id:
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_STATUS_NOT_FOUND
         )
@@ -88,7 +88,7 @@ def delete_status(
     db: Session = Depends(get_db),
 ):
     status = crud_asset_statuses.get_asset_status(db, status_id, current_user.tenant_id)
-    if not status:
+    if not status or status.tenant_id != current_user.tenant_id:
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_STATUS_NOT_FOUND
         )

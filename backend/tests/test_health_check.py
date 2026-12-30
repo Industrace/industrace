@@ -12,6 +12,7 @@ def test_check_database_ok():
     result = health.check_database()
     assert result["status"] == "ok"
     assert "latency_ms" in result
+    assert "detail" not in result
 
 
 def test_check_database_error(monkeypatch):
@@ -26,13 +27,15 @@ def test_check_database_error(monkeypatch):
 
     result = health.check_database()
     assert result["status"] == "error"
-    assert "detail" in result
+    assert "detail" not in result
+    assert "connection refused" not in str(result)
 
 
 def test_check_redis_disabled(monkeypatch):
     monkeypatch.setattr(health.settings, "REDIS_ENABLED", False)
     result = health.check_redis()
     assert result["status"] == "disabled"
+    assert "detail" not in result
 
 
 def test_check_redis_unavailable(monkeypatch):
@@ -41,6 +44,7 @@ def test_check_redis_unavailable(monkeypatch):
 
     result = health.check_redis()
     assert result["status"] == "unavailable"
+    assert "detail" not in result
 
 
 def test_build_health_payload_healthy(monkeypatch):
@@ -48,14 +52,16 @@ def test_build_health_payload_healthy(monkeypatch):
     monkeypatch.setattr(
         health,
         "check_redis",
-        lambda: {"status": "disabled", "detail": "REDIS_ENABLED is false"},
+        lambda: {"status": "disabled"},
     )
     monkeypatch.setattr(health.settings, "REDIS_ENABLED", False)
 
     payload, status_code = health.build_health_payload()
     assert status_code == 200
     assert payload["status"] == "healthy"
-    assert payload["checks"]["database"]["status"] == "ok"
+    assert "environment" not in payload
+    assert "checks" not in payload
+    assert "version" not in payload
 
 
 def test_build_health_payload_degraded(monkeypatch):
@@ -63,24 +69,25 @@ def test_build_health_payload_degraded(monkeypatch):
     monkeypatch.setattr(
         health,
         "check_redis",
-        lambda: {"status": "unavailable", "detail": "connection refused"},
+        lambda: {"status": "unavailable"},
     )
     monkeypatch.setattr(health.settings, "REDIS_ENABLED", True)
 
     payload, status_code = health.build_health_payload()
     assert status_code == 200
     assert payload["status"] == "degraded"
-    assert payload["checks"]["redis"]["status"] == "unavailable"
+    assert "checks" not in payload
 
 
 def test_build_health_payload_unhealthy(monkeypatch):
     monkeypatch.setattr(
         health,
         "check_database",
-        lambda: {"status": "error", "detail": "connection refused"},
+        lambda: {"status": "error"},
     )
     monkeypatch.setattr(health, "check_redis", lambda: {"status": "disabled"})
 
     payload, status_code = health.build_health_payload()
     assert status_code == 503
     assert payload["status"] == "unhealthy"
+    assert "detail" not in payload

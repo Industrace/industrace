@@ -20,6 +20,11 @@ def _asset_type_visible(asset_type: AssetType, tenant_id: uuid.UUID) -> bool:
     return asset_type.tenant_id is None or asset_type.tenant_id == tenant_id
 
 
+def _asset_type_writable(asset_type: AssetType, tenant_id: uuid.UUID) -> bool:
+    """Only tenant-owned types can be mutated. Global types are read-only."""
+    return asset_type.tenant_id == tenant_id
+
+
 router = APIRouter(
     prefix="/asset-types",
     tags=["asset_types"],
@@ -70,11 +75,13 @@ def update_asset_type(
     db: Session = Depends(get_db),
 ):
     asset_type = crud_asset_types.get_asset_type(db, asset_type_id)
-    if not asset_type or not _asset_type_visible(asset_type, current_user.tenant_id):
+    if not asset_type or not _asset_type_writable(asset_type, current_user.tenant_id):
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_TYPE_NOT_FOUND
         )
-    return crud_asset_types.update_asset_type(db, asset_type_id, asset_type_update)
+    return crud_asset_types.update_asset_type(
+        db, asset_type_id, asset_type_update, tenant_id=current_user.tenant_id
+    )
 
 
 @router.delete("/{asset_type_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -86,9 +93,11 @@ def delete_asset_type(
     db: Session = Depends(get_db),
 ):
     asset_type = crud_asset_types.get_asset_type(db, asset_type_id)
-    if not asset_type or not _asset_type_visible(asset_type, current_user.tenant_id):
+    if not asset_type or not _asset_type_writable(asset_type, current_user.tenant_id):
         raise ErrorCodeException(
             status_code=404, error_code=ErrorCode.ASSET_TYPE_NOT_FOUND
         )
-    crud_asset_types.delete_asset_type(db, asset_type_id)
+    crud_asset_types.delete_asset_type(
+        db, asset_type_id, tenant_id=current_user.tenant_id
+    )
     return None

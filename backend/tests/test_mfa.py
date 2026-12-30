@@ -119,14 +119,15 @@ def test_policy_required_admins_past_grace():
     assert not enf.can_self_disable
 
 
-def test_policy_skips_sso_only_users():
+def test_policy_enforces_sso_only_users():
     role = SimpleNamespace(name="admin")
     user = SimpleNamespace(password_hash=None, totp_enabled=False, role=role)
     tenant = SimpleNamespace(
         settings={"mfa_policy": "required_all", "mfa_enrollment_deadline_days": 0}
     )
     enf = mfa_service.check_mfa_policy(user, tenant)
-    assert not enf.requires_enrollment
+    assert enf.requires_enrollment
+    assert enf.past_grace
 
 
 def test_register_mfa_failure_lockout(monkeypatch):

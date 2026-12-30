@@ -12,6 +12,7 @@ from app.models import User
 from app.services.auth import get_current_user
 from app.services.feature_guard import require_iec62443_enabled
 from app.services.rbac import require_section_access
+from app.services.tenant_fk import validate_evidence_foreign_keys
 from app.schemas.evidence import EvidenceCreate, EvidenceUpdate, EvidenceResponse
 from app.crud import evidence as crud_evidence
 from app.errors.exceptions import ErrorCodeException
@@ -28,6 +29,33 @@ router = APIRouter(
         Depends(require_section_access("evidence")),
     ],
 )
+
+
+def _related_name(related, tenant_id, attr="name"):
+    """Serialize a relationship name only when it belongs to the caller tenant.
+
+    Global catalog rows (no tenant_id) are allowed.
+    """
+    if related is None:
+        return None
+    related_tenant = getattr(related, "tenant_id", None)
+    if related_tenant is not None and related_tenant != tenant_id:
+        return None
+    return getattr(related, attr, None)
+
+
+def _evidence_response(evidence, tenant_id, creator_name=None) -> EvidenceResponse:
+    if creator_name is None:
+        creator = evidence.creator
+        if creator is not None and getattr(creator, "tenant_id", None) == tenant_id:
+            creator_name = getattr(creator, "full_name", None) or getattr(creator, "name", None)
+    return EvidenceResponse(
+        **evidence.__dict__,
+        creator_name=creator_name,
+        asset_name=_related_name(evidence.asset, tenant_id),
+        zone_name=_related_name(evidence.zone, tenant_id),
+        capability_name=_related_name(evidence.capability, tenant_id),
+    )
 
 
 @router.get("", response_model=List[EvidenceResponse])
@@ -52,20 +80,11 @@ def list_evidences(
         sr_assessment_id=sr_assessment_id,
         source=source
     )
-    
-    # Arricchisci con nomi
-    result = []
-    for ev in evidences:
-        ev_dict = {
-            **ev.__dict__,
-            "creator_name": ev.creator.name if ev.creator else None,
-            "asset_name": ev.asset.name if ev.asset else None,
-            "zone_name": ev.zone.name if ev.zone else None,
-            "capability_name": ev.capability.name if ev.capability else None,
-        }
-        result.append(EvidenceResponse(**ev_dict))
-    
-    return result
+
+    return [
+        _evidence_response(ev, current_user.tenant_id)
+        for ev in evidences
+    ]
 
 
 @router.post("", response_model=EvidenceResponse, status_code=201)
@@ -75,19 +94,17 @@ def create_evidence(
     db: Session = Depends(get_db),
 ):
     """Crea una nuova Evidence"""
+    payload = evidence_data.model_dump(exclude_unset=True)
+    validate_evidence_foreign_keys(db, current_user.tenant_id, payload)
     evidence = crud_evidence.create_evidence(
         db,
-        evidence_data.model_dump(exclude_unset=True),
+        payload,
         tenant_id=current_user.tenant_id,
         created_by=current_user.id
     )
-    
-    return EvidenceResponse(
-        **evidence.__dict__,
-        creator_name=current_user.name,
-        asset_name=evidence.asset.name if evidence.asset else None,
-        zone_name=evidence.zone.name if evidence.zone else None,
-        capability_name=evidence.capability.name if evidence.capability else None,
+
+    return _evidence_response(
+        evidence, current_user.tenant_id, creator_name=current_user.name
     )
 
 
@@ -101,14 +118,8 @@ def get_evidence(
     evidence = crud_evidence.get_evidence(db, evidence_id, current_user.tenant_id)
     if not evidence:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.EVIDENCE_NOT_FOUND)
-    
-    return EvidenceResponse(
-        **evidence.__dict__,
-        creator_name=evidence.creator.full_name if evidence.creator else None,
-        asset_name=evidence.asset.name if evidence.asset else None,
-        zone_name=evidence.zone.name if evidence.zone else None,
-        capability_name=evidence.capability.name if evidence.capability else None,
-    )
+
+    return _evidence_response(evidence, current_user.tenant_id)
 
 
 @router.put("/{evidence_id}", response_model=EvidenceResponse)
@@ -119,22 +130,18 @@ def update_evidence(
     db: Session = Depends(get_db),
 ):
     """Aggiorna una Evidence"""
+    payload = evidence_data.model_dump(exclude_unset=True)
+    validate_evidence_foreign_keys(db, current_user.tenant_id, payload)
     evidence = crud_evidence.update_evidence(
         db,
         evidence_id,
         current_user.tenant_id,
-        evidence_data.model_dump(exclude_unset=True)
+        payload,
     )
     if not evidence:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.EVIDENCE_NOT_FOUND)
-    
-    return EvidenceResponse(
-        **evidence.__dict__,
-        creator_name=evidence.creator.full_name if evidence.creator else None,
-        asset_name=evidence.asset.name if evidence.asset else None,
-        zone_name=evidence.zone.name if evidence.zone else None,
-        capability_name=evidence.capability.name if evidence.capability else None,
-    )
+
+    return _evidence_response(evidence, current_user.tenant_id)
 
 
 @router.delete("/{evidence_id}", status_code=204)
@@ -146,4 +153,3 @@ def delete_evidence(
     """Elimina una Evidence"""
     if not crud_evidence.delete_evidence(db, evidence_id, current_user.tenant_id):
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.EVIDENCE_NOT_FOUND)
-

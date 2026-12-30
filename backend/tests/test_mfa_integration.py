@@ -245,7 +245,7 @@ def test_policy_setup_required_after_grace(mfa_db, encryption_key):
     full_app.dependency_overrides.clear()
 
 
-def test_sso_only_user_not_enforced():
+def test_sso_only_user_is_enforced():
     role = SimpleNamespace(name="admin")
     user = SimpleNamespace(password_hash=None, totp_enabled=False, role=role)
     tenant = SimpleNamespace(
@@ -256,4 +256,5 @@ def test_sso_only_user_not_enforced():
         }
     )
     enf = mfa_service.check_mfa_policy(user, tenant)
-    assert not enf.requires_enrollment
+    assert enf.requires_enrollment
+    assert enf.past_grace

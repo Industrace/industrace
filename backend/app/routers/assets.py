@@ -5,12 +5,24 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Request, UploadFile, File, Form, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func
+from sqlalchemy import func, or_
 import pandas as pd
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
-from app.models import User, Asset, AssetCommunication, AssetZoneMembership
+from app.models import (
+    User,
+    Asset,
+    AssetCommunication,
+    AssetZoneMembership,
+    Site,
+    Area,
+    Location,
+    Manufacturer,
+    AssetType,
+    AssetStatus,
+    SecurityZone,
+)
 from app.services.audit_decorator import audit_log_action
 from app.schemas import (
     AssetRead as AssetSchema,
@@ -33,6 +45,7 @@ from app.schemas.asset import AssetContact, AssetContactCreate
 from app.schemas.asset import AssetBulkUpdateRequest, AssetBulkSoftDeleteRequest
 from app.schemas.asset import RiskScoreRequest, RiskScoreResponse, RiskOverviewResponse
 from app.services.risk_scoring import CompositeRiskScoringEngine
+from app.services.tenant_fk import require_interface, validate_asset_foreign_keys
 import io
 import json
 import math
@@ -60,6 +73,7 @@ def create_asset(
     # Inserisco tenant_id nel body
     data = asset_in.model_dump()
     data["tenant_id"] = current_user.tenant_id
+    validate_asset_foreign_keys(db, current_user.tenant_id, data)
     result = crud_assets.create_asset(db, AssetCreate(**data), current_user.tenant_id)
     
     # Invalida cache dashboard dopo creazione asset
@@ -1077,6 +1091,7 @@ def bulk_update_assets(
 ):
     updated, errors = [], []
     language = resolve_audit_language(current_user, request)
+    fields = _validate_asset_bulk_fields(db, current_user.tenant_id, req.fields)
 
     for asset_id in req.ids:
         asset = (
@@ -1090,14 +1105,13 @@ def bulk_update_assets(
 
         # Prepare old data with names
         old_data = {}
-        for field in req.fields.keys():
+        for field in fields.keys():
             if hasattr(asset, field):
                 old_data[field] = getattr(asset, field)
 
         # Apply the changes
-        for field, value in req.fields.items():
-            if hasattr(asset, field):
-                setattr(asset, field, value)
+        for field, value in fields.items():
+            setattr(asset, field, value)
 
         try:
             db.commit()
@@ -1111,7 +1125,7 @@ def bulk_update_assets(
                 entity="Asset",
                 entity_id=asset_id,
                 old_data=old_data,
-                new_data=req.fields,
+                new_data=fields,
                 language=language,
             )
         except Exception as e:
@@ -1119,6 +1133,57 @@ def bulk_update_assets(
             errors.append({"id": str(asset_id), "error": str(e)})
 
     return {"updated": updated, "errors": errors}
+
+
+_ASSET_BULK_UPDATE_FIELDS = frozenset(
+    set(AssetUpdate.model_fields.keys()) - {"interfaces"}
+)
+_ASSET_BULK_UUID_FIELDS = frozenset(
+    {
+        "manufacturer_id",
+        "site_id",
+        "asset_type_id",
+        "location_id",
+        "area_id",
+        "status_id",
+        "security_zone_id",
+    }
+)
+
+
+def _parse_optional_uuid(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(str(value))
+
+
+def _validate_asset_bulk_fields(db: Session, tenant_id: uuid.UUID, fields: dict) -> dict:
+    unknown = set(fields) - _ASSET_BULK_UPDATE_FIELDS
+    if unknown:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=f"Fields not allowed in bulk update: {', '.join(sorted(unknown))}",
+        )
+
+    sanitized = {}
+    for field, value in fields.items():
+        if field in _ASSET_BULK_UUID_FIELDS:
+            try:
+                sanitized[field] = _parse_optional_uuid(value)
+            except (TypeError, ValueError):
+                raise ErrorCodeException(
+                    status_code=400,
+                    error_code=ErrorCode.INVALID_INPUT,
+                    detail=f"Invalid UUID for {field}",
+                )
+        else:
+            sanitized[field] = value
+
+    validate_asset_foreign_keys(db, tenant_id, sanitized)
+    return sanitized
 
 
 # Bulk soft delete
@@ -1218,7 +1283,7 @@ def update_asset(
     db: Session = Depends(get_db),
 ):
     asset = crud_assets.get_asset(db, asset_id)
-    if not asset:
+    if not asset or asset.tenant_id != current_user.tenant_id:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     
     # Store old risk score before update
@@ -1231,8 +1296,23 @@ def update_asset(
     }
     update_dict = asset_update.model_dump(exclude_unset=True)
     risk_fields_changed = any(field in update_dict for field in risk_affecting_fields)
+    validate_asset_foreign_keys(
+        db,
+        current_user.tenant_id,
+        update_dict,
+        current_site_id=asset.site_id,
+    )
+    if "interfaces" in update_dict:
+        for iface in update_dict.get("interfaces") or []:
+            iface_id = iface.get("id") if isinstance(iface, dict) else getattr(iface, "id", None)
+            if iface_id:
+                require_interface(
+                    db, current_user.tenant_id, iface_id, asset_id=asset.id
+                )
     
     result = crud_assets.update_asset(db, asset_id, asset_update, current_user.tenant_id)
+    if not result:
+        raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     
     # Refresh asset to get updated values
     db.refresh(result)
@@ -1401,8 +1481,11 @@ def patch_custom_fields(
     asset_id: uuid.UUID,
     custom_fields_update: AssetCustomFieldUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    asset = crud_assets.update_asset_custom_fields(db, asset_id, custom_fields_update)
+    asset = crud_assets.update_asset_custom_fields(
+        db, asset_id, custom_fields_update, current_user.tenant_id
+    )
     if not asset:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     return asset
@@ -1417,9 +1500,9 @@ def update_asset_position_endpoint(
     current_user: User = Depends(get_current_user),
 ):
     asset = crud_assets.update_asset_position(
-        db, asset_id, position.map_x, position.map_y
+        db, asset_id, position.map_x, position.map_y, current_user.tenant_id
     )
-    if not asset or asset.tenant_id != current_user.tenant_id:
+    if not asset:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.ASSET_NOT_FOUND)
     return {"id": asset_id, "map_x": asset.map_x, "map_y": asset.map_y}
 
@@ -1511,24 +1594,53 @@ def get_asset_communications(
     comms = (
         db.query(AssetCommunication)
         .filter(
+            AssetCommunication.tenant_id == current_user.tenant_id,
             (AssetCommunication.src_interface_id.in_(interface_ids))
-            | (AssetCommunication.dst_interface_id.in_(interface_ids))
+            | (AssetCommunication.dst_interface_id.in_(interface_ids)),
         )
         .all()
     )
 
     results = []
     for c in comms:
-        # Retrieve all involved entities
-        src_iface = c.src_interface
-        dst_iface = c.dst_interface
+        # Retrieve all involved entities in the current tenant only
+        src_iface = (
+            db.query(AssetInterface)
+            .filter(
+                AssetInterface.id == c.src_interface_id,
+                AssetInterface.tenant_id == current_user.tenant_id,
+            )
+            .first()
+            if c.src_interface_id
+            else None
+        )
+        dst_iface = (
+            db.query(AssetInterface)
+            .filter(
+                AssetInterface.id == c.dst_interface_id,
+                AssetInterface.tenant_id == current_user.tenant_id,
+            )
+            .first()
+            if c.dst_interface_id
+            else None
+        )
         src_asset = (
-            db.query(Asset).filter(Asset.id == src_iface.asset_id).first()
+            db.query(Asset)
+            .filter(
+                Asset.id == src_iface.asset_id,
+                Asset.tenant_id == current_user.tenant_id,
+            )
+            .first()
             if src_iface
             else None
         )
         dst_asset = (
-            db.query(Asset).filter(Asset.id == dst_iface.asset_id).first()
+            db.query(Asset)
+            .filter(
+                Asset.id == dst_iface.asset_id,
+                Asset.tenant_id == current_user.tenant_id,
+            )
+            .first()
             if dst_iface
             else None
         )

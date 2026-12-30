@@ -110,8 +110,29 @@ class Settings(BaseSettings):
 
     def _validate_security_settings(self):
         """Validate critical security settings"""
+        insecure_secrets = {
+            "",
+            "changeme",
+            "your-secret-key",
+            "your-secret-key-change-in-production",
+        }
+        local_environments = {"development", "dev", "local", "test"}
+        environment = (self.ENVIRONMENT or "").strip().lower()
+        secret_is_insecure = (self.SECRET_KEY or "") in insecure_secrets
+
+        if environment not in local_environments and secret_is_insecure:
+            raise ValueError(
+                "SECRET_KEY must be set to a non-default value outside local development"
+            )
+        if environment in local_environments and secret_is_insecure:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "SECRET_KEY is empty or uses a default value; this is allowed only in local development"
+            )
+
         if self.ENVIRONMENT == "production":
-            if self.SECRET_KEY in ["your-secret-key-change-in-production", "your-secret-key"]:
+            if secret_is_insecure:
                 raise ValueError(
                     "SECRET_KEY must be changed in production environment"
                 )

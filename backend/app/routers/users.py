@@ -16,7 +16,12 @@ from app.models import User, Role
 from app.schemas.user import UserCreate, UserUpdate, UserRead, PasswordChange
 from app.services.auth import get_current_user, get_password_hash
 from app.services.audit_decorator import audit_log_action
-from app.services.rbac import require_permission, require_section_access
+from app.services.rbac import (
+    require_permission,
+    require_section_access,
+    assert_role_assignment_allowed,
+    get_user_permission_level,
+)
 from app.crud import users as crud_users
 from app.errors.exceptions import ErrorCodeException
 from app.errors.error_codes import ErrorCode
@@ -35,6 +40,24 @@ router = APIRouter(
         )
     ],
 )
+
+
+def _user_read_for_caller(user: User, caller: User) -> dict:
+    """Serialize a user, hiding nested role privilege details from non-admin callers.
+
+    Users UI needs role_id and role.name. Callers with users < 3 still receive those,
+    but nested role.permissions and parent_role_id are stripped.
+    """
+    payload = UserRead.model_validate(user).model_dump()
+    if get_user_permission_level(caller, "users") < 3:
+        role = payload.get("role")
+        if role:
+            payload["role"] = {
+                **role,
+                "permissions": {},
+                "parent_role_id": None,
+            }
+    return payload
 
 
 @router.get("/me", response_model=UserRead)
@@ -117,6 +140,8 @@ def create_user(
         # Allow weak passwords only if password_change_required is True
         allow_weak = user.password_change_required if hasattr(user, 'password_change_required') else False
         validate_password_strength(user.password, allow_weak=allow_weak)
+
+        assert_role_assignment_allowed(db, current_user, user.role_id)
         
         hashed_password = get_password_hash(user.password)
         db_user = User(
@@ -131,7 +156,16 @@ def create_user(
         db.add(db_user)
         db.commit()
         db.refresh(db_user)
-        return db_user
+        db_user = (
+            db.query(User)
+            .options(joinedload(User.role), joinedload(User.tenant))
+            .filter(User.id == db_user.id)
+            .first()
+        )
+        return _user_read_for_caller(db_user, current_user)
+    except ErrorCodeException:
+        db.rollback()
+        raise
     except IntegrityError:
         db.rollback()
         raise ErrorCodeException(
@@ -318,6 +352,9 @@ def import_users_xlsx_confirm(
             .first()
         )
         try:
+            assert_role_assignment_allowed(
+                db, current_user, payload["role_id"], target_user=user
+            )
             if user and user.deleted_at is None:
                 user.name = payload["name"]
                 user.role_id = payload["role_id"]
@@ -393,7 +430,23 @@ def update_user(
     db_user = crud_users.get_user(db, user_id, current_user.tenant_id)
     if not db_user:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.USER_NOT_FOUND)
-    return crud_users.update_user(db, db_user, user)
+    if user.role_id is not None:
+        assert_role_assignment_allowed(
+            db, current_user, user.role_id, target_user=db_user
+        )
+    elif db_user.role_id is not None:
+        # Non-role updates still cannot target a more privileged user.
+        assert_role_assignment_allowed(
+            db, current_user, db_user.role_id, target_user=db_user
+        )
+    updated = crud_users.update_user(db, db_user, user)
+    updated = (
+        db.query(User)
+        .options(joinedload(User.role), joinedload(User.tenant))
+        .filter(User.id == updated.id)
+        .first()
+    )
+    return _user_read_for_caller(updated, current_user)
 
 
 @router.get("/{user_id}", response_model=UserRead)
@@ -404,10 +457,15 @@ def get_user(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    user = crud_users.get_user(db, user_id, current_user.tenant_id)
+    user = (
+        db.query(User)
+        .options(joinedload(User.role))
+        .filter(User.id == user_id, User.tenant_id == current_user.tenant_id)
+        .first()
+    )
     if not user:
         raise ErrorCodeException(status_code=404, error_code=ErrorCode.USER_NOT_FOUND)
-    return user
+    return _user_read_for_caller(user, current_user)
 
 
 @router.get("", response_model=List[UserRead])
@@ -417,7 +475,18 @@ def list_users(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1),
 ):
-    return crud_users.get_users(db, current_user.tenant_id, skip=skip, limit=limit)
+    users = (
+        db.query(User)
+        .options(joinedload(User.role))
+        .filter(
+            User.tenant_id == current_user.tenant_id,
+            User.deleted_at == None,
+        )
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+    return [_user_read_for_caller(user, current_user) for user in users]
 
 
 @router.post("/{user_id}/reset-password")
@@ -439,6 +508,7 @@ def reset_password(
     # Generate temporary password
     new_password = secrets.token_urlsafe(10)
     user.password_hash = get_password_hash(new_password)
+    user.password_change_required = True
     db.commit()
     
     # Return the temporary password to the admin

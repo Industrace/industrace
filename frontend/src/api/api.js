@@ -43,10 +43,11 @@ export default {
     return response.data
   },
   async verifyMfa(mfaToken, code) {
-    const response = await api.post('/login/mfa', {
-      mfa_token: mfaToken,
-      code
-    })
+    const payload = { code }
+    if (mfaToken) {
+      payload.mfa_token = mfaToken
+    }
+    const response = await api.post('/login/mfa', payload)
     return response.data
   },
   getMfaStatus() {
@@ -737,6 +738,9 @@ export default {
   checkSSOEnabled(tenantId = null) {
     const params = tenantId ? { tenant_id: tenantId } : {}
     return api.get('/auth/sso/enabled', { params })
+  },
+  getSSOBootstrap() {
+    return api.get('/auth/sso/bootstrap')
   },
   getSSOConfig() {
     return api.get('/auth/sso/config')

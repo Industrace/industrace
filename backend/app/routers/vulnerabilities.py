@@ -36,6 +36,17 @@ router = APIRouter(
 )
 
 
+def _visible_vulnerability_for_link(db: Session, vulnerability, tenant_id):
+    """Return a catalog row the caller may see, preferring the tenant overlay."""
+    if vulnerability is None:
+        return None
+    owner = vulnerability.contributed_by_tenant_id
+    if owner is not None and owner != tenant_id:
+        return None
+    preferred = crud_vulns.prefer_tenant_overlay(db, vulnerability, tenant_id)
+    return crud_vulns.get_visible_vulnerability(db, preferred.id, tenant_id)
+
+
 # Feed Sources - DEVE essere PRIMA di /{vulnerability_id} per evitare conflitti di routing
 @router.get("/feeds", response_model=List[VulnerabilityFeedSourceRead])
 def list_vulnerability_feeds(
@@ -57,19 +68,8 @@ def create_vulnerability_feed(
     db: Session = Depends(get_db),
     perm=Depends(require_permission("vulnerabilities", 2)),
 ):
-    """Create a new vulnerability feed source"""
-    if feed_source.tenant_id is None:
-        # Only users with delete permission (level 3) can create system-wide feeds
-        from app.services.rbac import get_user_permission_level
-        if get_user_permission_level(current_user, "vulnerabilities") < 3:
-            raise ErrorCodeException(
-                status_code=403,
-                error_code=ErrorCode.ACCESS_DENIED,
-                detail="Only admins can create system-wide feeds"
-            )
-    else:
-        feed_source.tenant_id = current_user.tenant_id
-    
+    """Create a new vulnerability feed source owned by the current tenant."""
+    feed_source.tenant_id = current_user.tenant_id
     return crud_vulns.create_vulnerability_feed_source(db, feed_source)
 
 
@@ -361,7 +361,19 @@ def get_vulnerability(
             error_code=ErrorCode.ASSET_NOT_FOUND,
             detail="Vulnerability not found"
         )
-    return vulnerability
+    vulnerability = crud_vulns.prefer_tenant_overlay(
+        db, vulnerability, current_user.tenant_id
+    )
+    visible = crud_vulns.get_visible_vulnerability(
+        db, vulnerability.id, current_user.tenant_id
+    )
+    if not visible:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+            detail="Vulnerability not found"
+        )
+    return visible
 
 
 @router.post("", response_model=VulnerabilityRead, status_code=201)
@@ -372,12 +384,16 @@ def create_vulnerability(
     db: Session = Depends(get_db),
     perm=Depends(require_permission("vulnerabilities", 2)),
 ):
-    """Create a new vulnerability"""
-    new_vulnerability = crud_vulns.create_vulnerability(db, vulnerability)
+    """Create a new vulnerability owned by the caller tenant."""
+    new_vulnerability = crud_vulns.create_vulnerability(
+        db, vulnerability, contributed_by_tenant_id=current_user.tenant_id
+    )
     
-    # Auto-match vulnerabilità a tutti gli asset in background
+    # Auto-match only against assets in the caller tenant
     from app.services.vulnerability_auto_match import VulnerabilityAutoMatcher
-    VulnerabilityAutoMatcher.match_vulnerability_async(new_vulnerability.id, None)  # None = all tenants
+    VulnerabilityAutoMatcher.match_vulnerability_async(
+        new_vulnerability.id, current_user.tenant_id
+    )
     
     return new_vulnerability
 
@@ -401,8 +417,11 @@ def get_asset_vulnerabilities(
     for av in asset_vulns:
         # Convert vulnerability to dict if it's a SQLAlchemy object
         vulnerability_dict = None
-        if av.vulnerability:
-            vulnerability_dict = VulnerabilityRead.model_validate(av.vulnerability).model_dump()
+        visible_vuln = _visible_vulnerability_for_link(
+            db, av.vulnerability, current_user.tenant_id
+        )
+        if visible_vuln:
+            vulnerability_dict = VulnerabilityRead.model_validate(visible_vuln).model_dump()
         
         av_dict = {
             'id': av.id,
@@ -440,6 +459,27 @@ def get_vulnerability_affected_assets(
 ):
     """Get all assets affected by a vulnerability"""
     from sqlalchemy.orm import joinedload
+
+    vulnerability = crud_vulns.get_vulnerability(
+        db, vulnerability_id, current_user.tenant_id
+    )
+    if not vulnerability:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+            detail="Vulnerability not found",
+        )
+    vulnerability = crud_vulns.prefer_tenant_overlay(
+        db, vulnerability, current_user.tenant_id
+    )
+    if not crud_vulns.get_visible_vulnerability(
+        db, vulnerability.id, current_user.tenant_id
+    ):
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+            detail="Vulnerability not found",
+        )
     
     asset_vulns = (
         db.query(AssetVulnerability)
@@ -495,8 +535,33 @@ def create_asset_vulnerability(
     perm=Depends(require_permission("vulnerabilities", 2)),
 ):
     """Create a new asset-vulnerability link"""
+    asset = (
+        db.query(Asset)
+        .filter(
+            Asset.id == asset_id,
+            Asset.tenant_id == current_user.tenant_id,
+            Asset.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if not asset:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.ASSET_NOT_FOUND,
+        )
+
+    vulnerability = crud_vulns.get_visible_vulnerability(
+        db, asset_vulnerability.vulnerability_id, current_user.tenant_id
+    )
+    if not vulnerability:
+        raise ErrorCodeException(
+            status_code=404,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail="Vulnerability not found",
+        )
+
     try:
-        return crud_vulns.create_asset_vulnerability(
+        created = crud_vulns.create_asset_vulnerability(
             db, asset_vulnerability, asset_id, current_user.tenant_id
         )
     except ValueError as e:
@@ -505,6 +570,34 @@ def create_asset_vulnerability(
             error_code=ErrorCode.INVALID_INPUT,
             detail=str(e)
         )
+
+    vulnerability_dict = None
+    visible_vuln = _visible_vulnerability_for_link(
+        db, created.vulnerability, current_user.tenant_id
+    )
+    if visible_vuln:
+        vulnerability_dict = VulnerabilityRead.model_validate(visible_vuln).model_dump()
+    return {
+        "id": created.id,
+        "tenant_id": created.tenant_id,
+        "asset_id": created.asset_id,
+        "vulnerability_id": created.vulnerability_id,
+        "match_confidence": created.match_confidence,
+        "match_reason": created.match_reason,
+        "status": created.status,
+        "mitigation_notes": created.mitigation_notes,
+        "risk_impact": created.risk_impact,
+        "patched_date": created.patched_date,
+        "patched_by": created.patched_by,
+        "detected_at": created.detected_at,
+        "updated_at": created.updated_at,
+        "vulnerability": vulnerability_dict,
+        "asset": {
+            "id": str(created.asset.id),
+            "name": created.asset.name,
+            "tag": created.asset.tag,
+        } if created.asset else None,
+    }
 
 
 @router.put("/assets/{asset_id}/vulnerabilities/{asset_vulnerability_id}", response_model=AssetVulnerabilityRead)

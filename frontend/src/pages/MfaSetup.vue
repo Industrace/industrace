@@ -20,18 +20,22 @@ const { t } = useI18n()
 const router = useRouter()
 
 onMounted(() => {
-  if (!sessionStorage.getItem('mfa_setup_token')) {
+  const hasSetupToken = !!sessionStorage.getItem('mfa_setup_token')
+  const cookieHandoff = sessionStorage.getItem('mfa_setup_cookie_handoff') === '1'
+  if (!hasSetupToken && !cookieHandoff) {
     router.replace('/login')
   }
 })
 
 function onDone() {
   sessionStorage.removeItem('mfa_setup_token')
+  sessionStorage.removeItem('mfa_setup_cookie_handoff')
   router.push('/login')
 }
 
 function onCancel() {
   sessionStorage.removeItem('mfa_setup_token')
+  sessionStorage.removeItem('mfa_setup_cookie_handoff')
   router.push('/login')
 }
 </script>

@@ -31,6 +31,24 @@ _BLOCKED_HOSTNAMES = frozenset(
 ICS_ADVISORY_ALLOWED_HOST = "raw.githubusercontent.com"
 ICS_ADVISORY_ALLOWED_PREFIX = "/icsadvprj/ICS-Advisory-Project/"
 
+SSO_AZURE_HOSTS = frozenset(
+    {
+        "login.microsoftonline.com",
+        "login.microsoft.com",
+        "login.windows.net",
+        "graph.microsoft.com",
+        "sts.windows.net",
+    }
+)
+SSO_GOOGLE_HOSTS = frozenset(
+    {
+        "accounts.google.com",
+        "oauth2.googleapis.com",
+        "www.googleapis.com",
+        "openidconnect.googleapis.com",
+    }
+)
+
 
 class UnsafeURLError(ValueError):
     """Raised when a URL is not safe for server-side fetching."""
@@ -122,6 +140,38 @@ def validate_ics_advisory_feed_url(url: str) -> str:
     return candidate
 
 
+def validate_sso_url(url: str, *, provider: Optional[str] = None) -> str:
+    """
+    Restrict SSO/OIDC server-side fetches to HTTPS public hosts.
+
+    Azure AD and Google are further limited to the official IdP hosts.
+    """
+    candidate = validate_public_http_url(url, allow_http=False)
+    host = (urlparse(candidate).hostname or "").lower()
+    if provider == "azure_ad" and host not in SSO_AZURE_HOSTS:
+        raise UnsafeURLError("SSO URL host is not allowed for Azure AD")
+    if provider == "google" and host not in SSO_GOOGLE_HOSTS:
+        raise UnsafeURLError("SSO URL host is not allowed for Google")
+    return candidate
+
+
+def validate_sso_config_urls(provider: Optional[str], urls: dict) -> None:
+    """Validate configurable SSO endpoints before they are stored or fetched."""
+    for field, value in (urls or {}).items():
+        if not value:
+            continue
+        if field == "tenant_domain":
+            domain = str(value).strip()
+            if not domain or any(ch in domain for ch in "/:@?#\\"):
+                raise UnsafeURLError("SSO tenant_domain is invalid")
+            if provider == "okta":
+                validate_sso_url(f"https://{domain}/", provider=provider)
+            continue
+        if field == "redirect_uri":
+            continue
+        validate_sso_url(str(value), provider=provider)
+
+
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _MAX_REDIRECTS = 3
 
@@ -172,4 +222,46 @@ def safe_get(
         if not location:
             return response
         current = validator(urljoin(current, location))
+    raise UnsafeURLError("Too many redirects")
+
+
+def safe_post(
+    url: str,
+    *,
+    data: Optional[dict] = None,
+    json: Optional[dict] = None,
+    headers: Optional[dict] = None,
+    timeout: int = 30,
+    allow_http: bool = False,
+    max_redirects: int = _MAX_REDIRECTS,
+    validate: Optional[Callable[[str], str]] = None,
+) -> requests.Response:
+    """
+    POST a public http(s) URL without following redirects blindly.
+
+    Each hop is validated again.
+    """
+    validator = validate or (
+        lambda candidate: validate_public_http_url(candidate, allow_http=allow_http)
+    )
+    current = validator(url)
+    original_host = _host_of(current)
+
+    for _hop in range(max_redirects + 1):
+        response = requests.post(
+            current,
+            data=data,
+            json=json,
+            headers=_headers_for_host(headers, original_host, _host_of(current)),
+            timeout=timeout,
+            allow_redirects=False,
+        )
+        if response.status_code not in _REDIRECT_STATUSES:
+            return response
+        location = response.headers.get("Location")
+        if not location:
+            return response
+        current = validator(urljoin(current, location))
+        data = None
+        json = None
     raise UnsafeURLError("Too many redirects")

@@ -195,6 +195,20 @@ def import_manufacturers_xlsx_confirm(
     return {"created": created, "updated": updated, "errors": errors}
 
 
+_MANUFACTURER_BULK_UPDATE_FIELDS = frozenset(ManufacturerUpdate.model_fields.keys())
+
+
+def _validate_manufacturer_bulk_fields(fields: dict) -> dict:
+    unknown = set(fields) - _MANUFACTURER_BULK_UPDATE_FIELDS
+    if unknown:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=f"Fields not allowed in bulk update: {', '.join(sorted(unknown))}",
+        )
+    return dict(fields)
+
+
 @router.post("/bulk-update")
 def bulk_update_manufacturers(
     ids: List[uuid.UUID] = Body(...),
@@ -202,6 +216,7 @@ def bulk_update_manufacturers(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    sanitized = _validate_manufacturer_bulk_fields(fields)
     updated = []
     errors = []
     for manufacturer_id in ids:
@@ -218,9 +233,8 @@ def bulk_update_manufacturers(
                 {"id": str(manufacturer_id), "error": "Manufacturer not found"}
             )
             continue
-        for key, value in fields.items():
-            if hasattr(manufacturer, key):
-                setattr(manufacturer, key, value)
+        for key, value in sanitized.items():
+            setattr(manufacturer, key, value)
         try:
             db.commit()
             updated.append(str(manufacturer_id))

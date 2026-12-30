@@ -1,13 +1,16 @@
 """Helpers to serialize assets for PDF generation and normalize print options."""
 
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models.asset import Asset, asset_contacts
 from app.models.asset_connection import AssetConnection
+from app.services.upload_paths import resolve_stored_upload_path
 
 
 def merge_print_options(
@@ -28,6 +31,18 @@ def option_enabled(
         if name in options:
             return bool(options[name])
     return default
+
+
+def _safe_print_photo_path(stored_path: Optional[str]) -> Optional[str]:
+    if not stored_path:
+        return None
+    try:
+        resolved = resolve_stored_upload_path(Path(settings.UPLOAD_DIR), stored_path)
+    except (OSError, ValueError):
+        return None
+    if not resolved.is_file():
+        return None
+    return str(resolved)
 
 
 def _rel_name(obj, default=None):
@@ -120,8 +135,12 @@ def asset_to_print_dict(
             {"name": _rel_name(asset.manufacturer)} if asset.manufacturer else None
         ),
         "photos": [
-            {"file_path": photo.file_path, "uploaded_at": photo.uploaded_at}
+            {
+                "file_path": _safe_print_photo_path(photo.file_path),
+                "uploaded_at": photo.uploaded_at,
+            }
             for photo in (asset.photos or [])
+            if _safe_print_photo_path(photo.file_path)
         ],
         "documents": [
             {

@@ -16,6 +16,7 @@ from app.schemas.network_probe import (
 )
 from app.services.oui_lookup import lookup_vendor_by_mac
 from app.services.mac_utils import normalize_mac_address
+from app.services.tenant_fk import require_site
 from app.config import settings
 
 
@@ -76,6 +77,7 @@ class NetworkProbeService:
 
     @staticmethod
     def create_probe(db: Session, tenant_id: uuid.UUID, probe_data: NetworkProbeCreate) -> NetworkProbe:
+        require_site(db, tenant_id, probe_data.site_id)
         api_key = NetworkProbeService.generate_api_key()
         probe = NetworkProbe(
             tenant_id=tenant_id,

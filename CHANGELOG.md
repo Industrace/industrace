@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.6] - 2026-12-30
+
+### Security
+- **Tenant isolation**: reads and writes for assets, evidence, packet captures, print jobs, and related inventory stay inside the authenticated tenant. Foreign keys on create and update must belong to the same tenant
+- **Vulnerability catalog**: tenant contributions stay tenant-scoped. Shared global CVE records and platform-level feeds can no longer be changed by a tenant user
+- **Role assignment**: creating or updating a user cannot grant a role with privileges above the caller's own. Nested role permissions are hidden from non-admin user listings
+- **Authentication**: SSO, MFA, and session handling were tightened. The MFA step is handed off with HttpOnly cookies. Outside local development the API refuses an empty or default `SECRET_KEY`
+- **Outbound requests**: vulnerability feeds, SSO metadata, and connectivity tests validate destination URLs before the server contacts them
+- **Hardening**: tenant SMTP secrets are stored encrypted (legacy plaintext rows still decrypt); XML vulnerability feeds use a hardened parser; the public health endpoint returns a minimal payload; Network Probes authenticate with the `X-API-Key` header
+- **Coordinated disclosure**: these issues were handled privately before this release. Thanks to **zWorldDz** for the original reports. Additional hardening followed a private review. Security advisories will be published with the public release
+
+### Changed
+- **Probe authentication**: the probe API accepts the key only in the `X-API-Key` header
+- **Bulk asset update**: the UI no longer sends a non-asset `vlan` field
+
 ## [2.3.5] - 2026-12-14
 
 ### Fixed

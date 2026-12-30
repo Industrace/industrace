@@ -368,6 +368,20 @@ def hard_delete_contact(
     db.commit()
 
 
+_CONTACT_BULK_UPDATE_FIELDS = frozenset(ContactUpdate.model_fields.keys())
+
+
+def _validate_contact_bulk_fields(fields: dict) -> dict:
+    unknown = set(fields) - _CONTACT_BULK_UPDATE_FIELDS
+    if unknown:
+        raise ErrorCodeException(
+            status_code=400,
+            error_code=ErrorCode.INVALID_INPUT,
+            detail=f"Fields not allowed in bulk update: {', '.join(sorted(unknown))}",
+        )
+    return dict(fields)
+
+
 @router.post("/bulk-update")
 @audit_log_action("bulk_update", "Contact", model_class=Contact)
 def bulk_update_contacts(
@@ -376,6 +390,7 @@ def bulk_update_contacts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    sanitized = _validate_contact_bulk_fields(fields)
     updated = []
     errors = []
     for contact_id in ids:
@@ -391,9 +406,8 @@ def bulk_update_contacts(
         if not contact:
             errors.append({"id": str(contact_id), "error": "Contact not found"})
             continue
-        for key, value in fields.items():
-            if hasattr(contact, key):
-                setattr(contact, key, value)
+        for key, value in sanitized.items():
+            setattr(contact, key, value)
         try:
             db.commit()
             updated.append(str(contact_id))

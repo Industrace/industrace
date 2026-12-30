@@ -4,10 +4,11 @@ Service per interagire con Azure AD (Entra ID) tramite Microsoft Graph API.
 Gestisce l'ottenimento di access token e la lettura degli utenti.
 """
 from typing import List, Dict, Optional, Any
-import httpx
+import asyncio
 import logging
 from app.models import TenantSSOConfig
 from app.services.sso_encryption import decrypt_secret
+from app.services.url_safety import UnsafeURLError, safe_get, safe_post, validate_sso_url
 
 logger = logging.getLogger(__name__)
 
@@ -52,37 +53,38 @@ class AzureADService:
         }
         
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    token_url,
-                    data=data,
-                    headers={"Content-Type": "application/x-www-form-urlencoded"},
-                    timeout=10.0
-                )
+            validate_sso_url(token_url, provider="azure_ad")
+            response = await asyncio.to_thread(
+                safe_post,
+                token_url,
+                data=data,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=10,
+                allow_http=False,
+                validate=lambda candidate: validate_sso_url(candidate, provider="azure_ad"),
+            )
                 
-                if response.status_code != 200:
-                    error_detail = response.text if response else "Unknown error"
-                    logger.error(f"Token request failed: {response.status_code} - {error_detail}")
-                    raise ValueError(f"Failed to get access token: {response.status_code} - {error_detail}")
+            if response.status_code != 200:
+                error_detail = response.text if response else "Unknown error"
+                logger.error(f"Token request failed: {response.status_code} - {error_detail}")
+                raise ValueError(f"Failed to get access token: {response.status_code} - {error_detail}")
                 
-                token_data = response.json()
-                access_token = token_data.get("access_token")
+            token_data = response.json()
+            access_token = token_data.get("access_token")
                 
-                if not access_token:
-                    error_description = token_data.get("error_description", "Unknown error")
-                    logger.error(f"No access token in response: {error_description}")
-                    raise ValueError(f"Failed to get access token: {error_description}")
+            if not access_token:
+                error_description = token_data.get("error_description", "Unknown error")
+                logger.error(f"No access token in response: {error_description}")
+                raise ValueError(f"Failed to get access token: {error_description}")
                 
-                logger.debug("Successfully obtained access token")
-                return access_token
-                
-        except httpx.HTTPStatusError as e:
-            error_detail = e.response.text if e.response else str(e)
-            logger.error(f"HTTP error getting access token: {e.response.status_code} - {error_detail}")
-            raise ValueError(f"Failed to authenticate with Azure AD: {e.response.status_code} - {error_detail}")
-        except httpx.RequestError as e:
-            logger.error(f"Request error getting access token: {e}")
-            raise ValueError(f"Network error authenticating with Azure AD: {str(e)}")
+            logger.debug("Successfully obtained access token")
+            return access_token
+
+        except UnsafeURLError as e:
+            logger.error(f"Blocked unsafe Azure AD token URL: {e}")
+            raise ValueError(f"SSO URL is not allowed: {e}")
+        except ValueError:
+            raise
         except Exception as e:
             logger.error(f"Unexpected error getting access token: {e}", exc_info=True)
             raise ValueError(f"Unexpected error authenticating with Azure AD: {str(e)}")
@@ -137,57 +139,65 @@ class AzureADService:
         next_link = None
         
         try:
-            async with httpx.AsyncClient() as client:
-                while True:
-                    current_url = next_link or url
-                    current_params = {} if next_link else params
-                    
-                    headers = {"Authorization": f"Bearer {access_token}"}
-                    
-                    logger.debug(f"Fetching Azure AD users from: {current_url}")
-                    
-                    response = await client.get(
-                        current_url,
-                        params=current_params,
-                        headers=headers,
-                        timeout=30.0
-                    )
-                    
-                    if response.status_code != 200:
-                        error_detail = response.text if response else "Unknown error"
-                        logger.error(f"Azure AD API error: {response.status_code} - {error_detail}")
-                        raise ValueError(f"Azure AD API returned error {response.status_code}: {error_detail}")
-                    
-                    data = response.json()
-                    
-                    users = data.get("value", [])
-                    if not isinstance(users, list):
-                        logger.warning(f"Expected list of users, got: {type(users)}")
-                        users = []
-                    
-                    all_users.extend(users)
-                    logger.debug(f"Retrieved {len(users)} users in this batch, total: {len(all_users)}")
-                    
-                    # Controlla se ci sono più pagine
-                    next_link = data.get("@odata.nextLink")
-                    if not next_link:
-                        break
-                    
-                    # Safety limit to prevent infinite loops
-                    if len(all_users) >= 1000:
-                        logger.warning(f"Reached safety limit of 1000 users, stopping pagination")
-                        break
-            
+            while True:
+                current_url = next_link or url
+                current_params = None if next_link else params
+
+                headers = {"Authorization": f"Bearer {access_token}"}
+
+                logger.debug(f"Fetching Azure AD users from: {current_url}")
+
+                validate_sso_url(current_url, provider="azure_ad")
+                request_url = current_url
+                if current_params:
+                    from urllib.parse import urlencode
+                    request_url = f"{current_url}?{urlencode(current_params)}"
+                    validate_sso_url(request_url, provider="azure_ad")
+
+                response = await asyncio.to_thread(
+                    safe_get,
+                    request_url,
+                    headers=headers,
+                    timeout=30,
+                    allow_http=False,
+                    validate=lambda candidate: validate_sso_url(
+                        candidate, provider="azure_ad"
+                    ),
+                )
+
+                if response.status_code != 200:
+                    error_detail = response.text if response else "Unknown error"
+                    logger.error(f"Azure AD API error: {response.status_code} - {error_detail}")
+                    raise ValueError(f"Azure AD API returned error {response.status_code}: {error_detail}")
+
+                data = response.json()
+
+                users = data.get("value", [])
+                if not isinstance(users, list):
+                    logger.warning(f"Expected list of users, got: {type(users)}")
+                    users = []
+
+                all_users.extend(users)
+                logger.debug(f"Retrieved {len(users)} users in this batch, total: {len(all_users)}")
+
+                # Controlla se ci sono più pagine
+                next_link = data.get("@odata.nextLink")
+                if not next_link:
+                    break
+
+                # Safety limit to prevent infinite loops
+                if len(all_users) >= 1000:
+                    logger.warning(f"Reached safety limit of 1000 users, stopping pagination")
+                    break
+
             logger.info(f"Retrieved {len(all_users)} users from Azure AD")
             return all_users
-            
-        except httpx.HTTPStatusError as e:
-            error_detail = e.response.text if e.response else str(e)
-            logger.error(f"HTTP error fetching Azure AD users: {e.response.status_code} - {error_detail}")
-            raise ValueError(f"Failed to fetch users from Azure AD: {e.response.status_code} - {error_detail}")
-        except httpx.RequestError as e:
-            logger.error(f"Request error fetching Azure AD users: {e}")
-            raise ValueError(f"Network error fetching users from Azure AD: {str(e)}")
+
+        except UnsafeURLError as e:
+            logger.error(f"Blocked unsafe Azure AD users URL: {e}")
+            raise ValueError(f"SSO URL is not allowed: {e}")
+        except ValueError:
+            raise
         except Exception as e:
             logger.error(f"Unexpected error fetching Azure AD users: {e}", exc_info=True)
             raise ValueError(f"Unexpected error fetching users from Azure AD: {str(e)}")
@@ -215,23 +225,30 @@ class AzureADService:
         headers = {"Authorization": f"Bearer {access_token}"}
         
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(url, headers=headers, timeout=10.0)
-                response.raise_for_status()
-                user_data = response.json()
-                logger.debug(f"Successfully fetched Azure AD user {user_id}")
-                return user_data
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 404:
+            validate_sso_url(url, provider="azure_ad")
+            response = await asyncio.to_thread(
+                safe_get,
+                url,
+                headers=headers,
+                timeout=10,
+                allow_http=False,
+                validate=lambda candidate: validate_sso_url(candidate, provider="azure_ad"),
+            )
+            if response.status_code == 404:
                 logger.warning(f"Azure AD user {user_id} not found")
                 raise ValueError(f"User {user_id} not found in Azure AD")
-            else:
-                error_detail = e.response.text if e.response else str(e)
-                logger.error(f"HTTP error fetching Azure AD user {user_id}: {e.response.status_code} - {error_detail}")
-                raise ValueError(f"Failed to fetch user from Azure AD: {e.response.status_code} - {error_detail}")
-        except httpx.RequestError as e:
-            logger.error(f"Request error fetching Azure AD user {user_id}: {e}")
-            raise ValueError(f"Network error fetching user from Azure AD: {str(e)}")
+            if response.status_code >= 400:
+                error_detail = response.text if response else str(response.status_code)
+                logger.error(f"HTTP error fetching Azure AD user {user_id}: {response.status_code} - {error_detail}")
+                raise ValueError(f"Failed to fetch user from Azure AD: {response.status_code} - {error_detail}")
+            user_data = response.json()
+            logger.debug(f"Successfully fetched Azure AD user {user_id}")
+            return user_data
+        except UnsafeURLError as e:
+            logger.error(f"Blocked unsafe Azure AD user URL: {e}")
+            raise ValueError(f"SSO URL is not allowed: {e}")
+        except ValueError:
+            raise
         except Exception as e:
             logger.error(f"Unexpected error fetching Azure AD user {user_id}: {e}", exc_info=True)
             raise ValueError(f"Unexpected error fetching user from Azure AD: {str(e)}")
