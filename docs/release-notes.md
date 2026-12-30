@@ -9,6 +9,37 @@
 
 ---
 
+## Version 2.3.6
+
+**Release Date**: December 30, 2026
+
+### Overview
+
+Industrace v2.3.6 is a security patch. It keeps tenant data, the shared vulnerability catalog, and role assignment inside the caller's authorization boundary, and it tightens authentication, outbound requests, and a few related hardening items.
+
+These issues were handled through coordinated disclosure. Thanks to **zWorldDz** for the original reports. Security advisories will be published with the public release.
+
+### Security
+- Tenant isolation on asset, evidence, packet-capture, print, and related inventory operations, including tenant checks on foreign keys
+- Tenant-scoped vulnerability contributions; tenant users cannot overwrite shared global CVE records or platform-level feeds
+- Role assignment cannot grant privileges above the caller's own role
+- SSO, MFA, and session handling tightened; MFA handoff uses HttpOnly cookies
+- Outbound feed, SSO, and connectivity-test URLs validated before the server contacts them
+- SMTP secrets encrypted at rest; hardened XML parsing for vulnerability feeds; minimal public health payload; probe authentication via `X-API-Key`
+
+### Upgrade notes (2.3.5 → 2.3.6)
+
+1. Pull latest `main` and rebuild containers: `docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d`
+2. No new Alembic migration is required for this release. Existing SMTP secrets stored in plaintext remain readable and are encrypted on the next write.
+3. Outside local development, set `SECRET_KEY` to a non-default value. Production already required this; other non-local environments now refuse empty or default values as well.
+4. Network Probe clients must send the API key in the `X-API-Key` header. Query-string keys are no longer accepted.
+5. Rebuild the backend image so the new `defusedxml` dependency is installed.
+6. No probe image rebuild is required unless you also ship probe client updates.
+
+See [CHANGELOG.md](../CHANGELOG.md) for the full list.
+
+---
+
 ## Version 2.3.5
 
 **Release Date**: December 14, 2026
