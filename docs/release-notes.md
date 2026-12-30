@@ -17,7 +17,17 @@
 
 Industrace v2.3.6 is a security patch. It keeps tenant data, the shared vulnerability catalog, and role assignment inside the caller's authorization boundary, and it tightens authentication, outbound requests, and a few related hardening items.
 
-These issues were handled through coordinated disclosure. Thanks to **zWorldDz** for the original reports. Security advisories will be published with the public release.
+These issues were handled through coordinated disclosure. Thanks to **zWorldDz** for the original reports. Security advisories:
+
+- [GHSA-vrmq-67fx-785f](https://github.com/Industrace/industrace/security/advisories/GHSA-vrmq-67fx-785f): Cross-tenant asset update via missing tenant checks on PUT/PATCH asset endpoints
+- [GHSA-955q-p2xc-p8q6](https://github.com/Industrace/industrace/security/advisories/GHSA-955q-p2xc-p8q6): PCAP import can update assets in another tenant via global MAC or IP lookup
+- [GHSA-fwqw-4274-mfj4](https://github.com/Industrace/industrace/security/advisories/GHSA-fwqw-4274-mfj4): Evidence records can reference other-tenant objects and leak related names
+- [GHSA-f9jj-5gxg-m2wh](https://github.com/Industrace/industrace/security/advisories/GHSA-f9jj-5gxg-m2wh): Tenant editor can create global vulnerabilities that auto-match assets across tenants
+- [GHSA-4pj7-p9wp-995r](https://github.com/Industrace/industrace/security/advisories/GHSA-4pj7-p9wp-995r): Tenant users can overwrite shared CVE records and modify platform vulnerability feeds
+- [GHSA-39fp-86h6-4879](https://github.com/Industrace/industrace/security/advisories/GHSA-39fp-86h6-4879): Unchecked role_id on user create/update allows privilege escalation to tenant admin
+- [GHSA-2w3j-mjcg-7598](https://github.com/Industrace/industrace/security/advisories/GHSA-2w3j-mjcg-7598): Generic OIDC login accepts a JWT without verifying its signature
+- [GHSA-6jm6-8c9f-9746](https://github.com/Industrace/industrace/security/advisories/GHSA-6jm6-8c9f-9746): SSO login issues a session without enforcing the tenant MFA policy
+- [GHSA-9xqv-mc5w-8928](https://github.com/Industrace/industrace/security/advisories/GHSA-9xqv-mc5w-8928): SSO configuration URLs are fetched by the server without SSRF protections
 
 ### Security
 - Tenant isolation on asset, evidence, packet-capture, print, and related inventory operations, including tenant checks on foreign keys
